@@ -168,7 +168,6 @@ function RoutePage() {
         </div></div>
           {error && <p className="route-error">{error}</p>}
           {route && searched && <>
-            {!hasDefaultRoute && <p className="field-help">도착 건물의 1층 입구를 거치는 기본 경로를 찾을 수 없습니다.</p>}
             <ol className="segment-list">{route.segments.map((s,i)=><li className={`${isLandmarkInstruction(s.instruction) ? 'landmark-step' : ''} ${s.pathType === 'ELEVATOR' || s.pathType === 'STAIRS' ? 'vertical-step' : ''}`} key={`${s.edgeId}-${i}`}><i>{i+1}</i><div className="segment-content"><strong>{instructionContent(s.instruction, s.pathType)}</strong></div></li>)}</ol>
             <p className="arrival-message">{searched.end.name} {floorLabel(searched.endFloor)}에 도착했습니다.</p></>}
         </aside></section>

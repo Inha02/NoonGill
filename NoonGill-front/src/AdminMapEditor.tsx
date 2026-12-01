@@ -218,7 +218,7 @@ export default function AdminMapEditor() {
         return {
           ...edge,
           distanceMeters,
-          durationSeconds: Math.round(distanceMeters * 1.5),
+          durationSeconds: edge.customDuration ? edge.durationSeconds : Math.round(distanceMeters * 1.5),
         }
       })
       return { ...current, nodes, edges }
@@ -286,7 +286,7 @@ export default function AdminMapEditor() {
       setDeletedEdgeIds([])
       setDeletedBuildingIds([])
       setSelected([])
-      setSelectedEdgeId(undefined)
+      setSelectedEdgeId(current => fresh.edges.some(edge => edge.id === current) ? current : undefined)
       selectedRef.current = []
       setMessage('저장 완료: DB 저장과 경로 그래프 재적용이 완료되었습니다.')
       localStorage.setItem('noongill-map-published-at', String(Date.now()))
@@ -397,8 +397,10 @@ export default function AdminMapEditor() {
           <div className="edge-number-grid">
             <label>거리(m)<input type="number" min="0" step="1" value={selectedEdge.distanceMeters}
               onChange={e => updateEdge({ distanceMeters: Number(e.target.value) })}/></label>
-            <label>예상 시간(초)<input type="number" min="0" step="1" value={selectedEdge.durationSeconds}
-              onChange={e => updateEdge({ durationSeconds: Number(e.target.value) })}/></label>
+            <label>예상 시간(초)<input type="number" min="0" step="any"
+              value={selectedEdge.customDuration || selectedEdge.pathType === 'STAIRS' || selectedEdge.pathType === 'ELEVATOR'
+                ? selectedEdge.durationSeconds : Math.round(selectedEdge.distanceMeters * 15) / 10}
+              onChange={e => updateEdge({ durationSeconds: Number(e.target.value), customDuration: true })}/></label>
             <label>비 노출도(0~1)<input type="number" min="0" max="1" step="0.1" value={selectedEdge.rainExposure}
               onChange={e => updateEdge({ rainExposure: Number(e.target.value) })}/></label>
             <label>계단 수<input type="number" min="0" step="1" value={selectedEdge.stairCount}
@@ -410,7 +412,9 @@ export default function AdminMapEditor() {
             onChange={e => updateEdge({ wheelchairAccessible: e.target.checked })}/> 휠체어 통행 가능</label>
           <label className="check-field"><input type="checkbox" checked={selectedEdge.bidirectional}
             onChange={e => updateEdge({ bidirectional: e.target.checked })}/> 양방향 통행</label>
-          <p className="field-help">같은 건물의 Node끼리 연결된 Edge는 저장할 때 자동으로 실내 처리됩니다.</p>
+          {selectedEdge.customDuration && <button type="button" onClick={() => updateEdge({
+            customDuration: false, durationSeconds: selectedEdge.distanceMeters * 1.5,
+          })}>기본 시간으로 되돌리기</button>}
         </div> : selectedBuilding ? <div className="property-form">
           <h3>건물 속성</h3>
           <label>건물명<input value={selectedBuilding.name}

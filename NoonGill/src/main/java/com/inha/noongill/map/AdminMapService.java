@@ -72,29 +72,20 @@ public class AdminMapService {
                         ? edgeRepository.findById(change.id()).orElseThrow() : new RouteEdge();
                 edge.setStartNode(resolveNode(change.startNodeId(), resolvedNodes));
                 edge.setEndNode(resolveNode(change.endNodeId(), resolvedNodes));
-                boolean sameBuilding = edge.getStartNode().getBuilding() != null
-                        && edge.getEndNode().getBuilding() != null
-                        && edge.getStartNode().getBuilding().getId()
-                        .equals(edge.getEndNode().getBuilding().getId());
                 edge.setPathType(change.pathType());
                 edge.setDistanceMeters(change.distanceMeters());
                 edge.setDurationSeconds(change.durationSeconds());
-                edge.setIndoor(sameBuilding || change.indoor());
-                edge.setRainExposure(sameBuilding ? 0 : change.rainExposure());
+                edge.setCustomDuration(change.customDuration());
+                edge.setIndoor(change.indoor());
+                edge.setRainExposure(change.rainExposure());
                 edge.setStairCount(change.stairCount());
                 edge.setWheelchairAccessible(change.wheelchairAccessible());
                 edge.setBidirectional(change.bidirectional());
                 boolean connectionNodes = edge.getStartNode().getNodeType() == RouteNode.NodeType.CONNECTOR
                         && edge.getEndNode().getNodeType() == RouteNode.NodeType.CONNECTOR;
-                edge.setConnectionFloors(connectionNodes
+                edge.setConnectionFloors(connectionNodes && change.pathType() == RouteEdge.PathType.BUILDING_CONNECTION
                         ? serializeFloors(change.connectionFloors())
                         : "");
-                if (connectionNodes && change.connectionFloors() != null
-                        && !change.connectionFloors().isEmpty()) {
-                    edge.setPathType(RouteEdge.PathType.BUILDING_CONNECTION);
-                    edge.setIndoor(true);
-                    edge.setRainExposure(0);
-                }
                 edge.setActive(true);
                 edgeRepository.save(edge);
             }

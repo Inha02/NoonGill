@@ -80,7 +80,7 @@ public class MapController {
         return new EdgeResponse(value.getId(), value.getStartNode().getId(), value.getEndNode().getId(),
                 value.getPathType(), value.getDistanceMeters(), value.getDurationSeconds(), value.isIndoor(),
                 value.getRainExposure(), value.getStairCount(), value.isWheelchairAccessible(),
-                value.isBidirectional(), parseFloors(value.getConnectionFloors()));
+                value.isBidirectional(), parseFloors(value.getConnectionFloors()), value.isCustomDuration());
     }
     private List<Integer> parseFloors(String value) {
         if (value == null || value.isBlank()) return List.of();

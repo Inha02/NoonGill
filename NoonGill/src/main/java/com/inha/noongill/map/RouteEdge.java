@@ -19,6 +19,8 @@ public class RouteEdge {
     private PathType pathType;
     private double distanceMeters;
     private double durationSeconds;
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean customDuration;
     private boolean indoor;
     private double rainExposure;
     private int stairCount;

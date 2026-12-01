@@ -13,6 +13,7 @@ export type MapEdge = {
   distanceMeters: number; durationSeconds: number; indoor: boolean; rainExposure: number
   stairCount: number; wheelchairAccessible: boolean; bidirectional: boolean
   connectionFloors: number[]
+  customDuration?: boolean
 }
 export type MapData = { buildings: Building[]; nodes: MapNode[]; edges: MapEdge[] }
 

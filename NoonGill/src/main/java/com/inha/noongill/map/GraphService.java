@@ -609,6 +609,7 @@ public class GraphService {
         return duration + rainPenalty + stairPenalty;
     }
     private double duration(RouteEdge edge) {
+        if (edge.isCustomDuration()) return edge.getDurationSeconds();
         if (edge.getPathType() == RouteEdge.PathType.ELEVATOR
                 || edge.getPathType() == RouteEdge.PathType.STAIRS) {
             return edge.getDurationSeconds() > 0
