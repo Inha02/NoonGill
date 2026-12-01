@@ -60,7 +60,6 @@ function RoutePage() {
   const [startFloor, setStartFloor] = useState(1)
   const [end, setEnd] = useState<number>()
   const [endFloor, setEndFloor] = useState(1)
-  const [accessible, setAccessible] = useState(false)
   const [routes, setRoutes] = useState<RouteResult[]>([])
   const [selectedRoute, setSelectedRoute] = useState(0)
   const requestId = useRef(0)
@@ -112,13 +111,13 @@ function RoutePage() {
     setSelectedRoute(0)
     try {
       const results = await searchRoutes(start, startFloor, end, endFloor,
-        accessible ? ['ACCESSIBLE'] : ['FASTEST', 'RAIN_FREE'], !accessible)
+        ['FASTEST', 'RAIN_FREE'], true)
       if (id === requestId.current) setRoutes(results)
     } catch {
       if (id === requestId.current) setError('이 조건으로 이동 가능한 경로가 없습니다.')
     }
   }
-  useEffect(() => { if (start && end) void findRoute() }, [start, startFloor, end, endFloor, accessible, mapRevision])
+  useEffect(() => { if (start && end) void findRoute() }, [start, startFloor, end, endFloor, mapRevision])
   if (!startPlace || !endPlace) return <div className="loading-state">{error || '캠퍼스 데이터를 불러오는 중입니다…'}</div>
 
   return <div className="app-shell">
@@ -136,8 +135,6 @@ function RoutePage() {
             <select aria-label="도착 층" className="floor-select" value={endFloor} onChange={e=>setEndFloor(Number(e.target.value))}>{buildingFloors(endPlace).map(floor=><option value={floor} key={floor}>{floorLabel(floor)}</option>)}</select>
           </span></span></label>
           <button className="swap-button" onClick={()=>{setStart(end);setStartFloor(endFloor);setEnd(start);setEndFloor(startFloor)}}>⇅</button></div>
-          <div className="mode-fields"><button className={accessible ? 'selected' : ''} aria-pressed={accessible}
-            onClick={() => setAccessible(value => !value)}>계단 없는 길</button></div>
           <button className="search-button" onClick={()=>void findRoute(true)}>길 찾기</button></div>
       </section>
       <section className="workspace"><div className="map-card"><div className="map-toolbar"><b>숙명여대 캠퍼스</b></div>
@@ -150,7 +147,7 @@ function RoutePage() {
           {route && <><ol className="route-options" aria-label="추천 경로">{routes.map((option, index) =>
             <li key={index}><button type="button" aria-pressed={index === selectedRoute}
               onClick={() => setSelectedRoute(index)}>
-              <strong>{option.routeType === 'ACCESSIBLE' ? '계단 없는 길' : index === 0 ? '가장 빠른 길' : index === 1 ? '실내 위주' : `대체 경로 ${index - 1}`}</strong>
+              <strong>{index === 0 ? '가장 빠른 길' : index === 1 ? '실내 위주' : `대체 경로 ${index - 1}`}</strong>
               <span>약 {Math.max(1, Math.ceil(option.estimatedSeconds / 60))}분 · {Math.round(option.totalDistanceMeters)}m · 실내 {Math.round(option.indoorRatio * 100)}%</span>
             </button></li>)}</ol>
             <ol className="segment-list">{route.segments.map((s,i)=><li className={`${isLandmarkInstruction(s.instruction) ? 'landmark-step' : ''} ${s.pathType === 'ELEVATOR' || s.pathType === 'STAIRS' ? 'vertical-step' : ''}`} key={s.edgeId}><i>{i+1}</i><div className="segment-content"><strong>{instructionContent(s.instruction, s.pathType)}</strong><small>{s.indoor?'실내':'실외'} · {s.pathType} · {Math.round(s.estimatedSeconds)}초</small></div></li>)}</ol>
