@@ -417,7 +417,7 @@ export default function AdminMapEditor() {
             <option value="">없음</option>{data.buildings.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}</select></label>
           <label>층<input type="number" value={selectedNode.floor ?? ''} onChange={e => updateNode({ floor: e.target.value ? Number(e.target.value) : null })}/></label>
           {(selectedNode.nodeType === 'STAIRS' || selectedNode.nodeType === 'ELEVATOR') &&
-            <p className="field-help">건물과 층을 지정하고 게시하면 등록된 지상·지하층에 자동 연결됩니다.</p>}
+            <p className="field-help">건물을 지정하고 게시하면 등록된 층에 자동 연결됩니다. 층을 비우면 1층(지상층이 없으면 B1)을 기준으로 연결합니다.</p>}
           <small>{selectedNode.latitude.toFixed(7)}, {selectedNode.longitude.toFixed(7)}</small>
         </div> : null}
         <h3>표시 중인 지점 {visibleNodes.length}개</h3>

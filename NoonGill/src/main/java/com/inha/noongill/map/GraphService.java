@@ -49,7 +49,8 @@ public class GraphService {
     private void addVerticalConnections(Map<Long, RouteNode> nodes, Map<Long, RouteEdge> edges,
                                         Map<Long, List<Arc>> adjacency) {
         Map<Long, List<RouteNode>> byBuilding = new TreeMap<>();
-        nodes.values().stream().filter(node -> node.getBuilding() != null && node.getFloor() != null)
+        nodes.values().stream().filter(node -> node.getBuilding() != null
+                        && (node.getFloor() != null || isVerticalNode(node)))
                 .sorted(Comparator.comparing(RouteNode::getId))
                 .forEach(node -> byBuilding.computeIfAbsent(node.getBuilding().getId(), ignored -> new ArrayList<>()).add(node));
         long nextNodeId = -1;
@@ -62,12 +63,25 @@ public class GraphService {
             }
             Map<Integer, List<RouteNode>> landings = new HashMap<>();
             for (RouteNode shaft : buildingNodes) {
-                if (!isVerticalNode(shaft) || !floors.contains(shaft.getFloor())) continue;
+                if (!isVerticalNode(shaft) || floors.isEmpty()) continue;
+                Integer anchorFloor = shaft.getFloor();
+                if (anchorFloor == null) {
+                    anchorFloor = floors.contains(1) ? 1 : floors.last();
+                    // Give the graph copy a floor without changing the saved editor data.
+                    RouteNode anchor = new RouteNode(shaft.getName(), shaft.getLatitude(), shaft.getLongitude(),
+                            anchorFloor, shaft.getNodeType(), building);
+                    anchor.setId(shaft.getId());
+                    anchor.setIndoorX(shaft.getIndoorX());
+                    anchor.setIndoorY(shaft.getIndoorY());
+                    nodes.put(anchor.getId(), anchor);
+                    shaft = anchor;
+                }
+                if (!floors.contains(anchorFloor)) continue;
                 boolean elevator = shaft.getNodeType() == RouteNode.NodeType.ELEVATOR;
                 RouteNode previous = null;
                 for (int floor : floors) {
                     RouteNode landing = shaft;
-                    if (floor != shaft.getFloor()) {
+                    if (floor != anchorFloor) {
                         String name = building.getName() + " " + floorLabel(floor)
                                 + (elevator ? " 엘리베이터" : " 계단");
                         landing = new RouteNode(name, shaft.getLatitude(), shaft.getLongitude(), floor,

@@ -25,6 +25,18 @@ class AutomaticVerticalConnectionsTest {
     }
 
     @Test
+    void stairWithoutAFloorDefaultsToFirstFloor() {
+        RouteNode stairs = new RouteNode("계단", 37.54, 126.96, null, RouteNode.NodeType.STAIRS, building());
+        stairs.setId(1L);
+        GraphService graph = graphWith(stairs);
+
+        var route = graph.routeBetweenBuildingFloors(10, 1, 10, 3, FASTEST);
+        assertEquals(1L, route.points().getFirst().nodeId());
+        assertEquals(1, route.points().getFirst().floor());
+        assertNull(stairs.getFloor());
+    }
+
+    @Test
     void stairsConnectOrdinaryFloorPointsButAreExcludedFromAccessibleRoutes() {
         Building building = building();
         RouteNode stairs = new RouteNode("계단", 37.54, 126.96, 1, RouteNode.NodeType.STAIRS, building);
