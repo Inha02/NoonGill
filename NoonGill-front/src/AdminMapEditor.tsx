@@ -9,6 +9,38 @@ const modeLabels: Record<Mode, string> = {
   SELECT: '선택', ADD_BUILDING: '건물 추가', ADD_NODE: '구역·지점 추가',
   ADD_EDGE: '연결하기', DELETE: '지점 삭제',
 }
+type FloorFilter = { building: string; floor: string }
+const allFloors: FloorFilter = { building: '', floor: '' }
+const floorName = (floor: number | null) => floor == null ? '층 미지정' : floor < 0 ? `B${-floor}` : `${floor}층`
+const buildingMatches = (node: MapNode, building: string) =>
+  building === '' || (building === 'outside' ? node.buildingId == null : String(node.buildingId) === building)
+const floorMatches = (node: MapNode, filter: FloorFilter) => buildingMatches(node, filter.building)
+  && (filter.floor === '' || String(node.floor ?? 'none') === filter.floor)
+
+function FloorPicker({ data, value, onChange, label }: {
+  data: MapData; value: FloorFilter; onChange: (value: FloorFilter) => void; label: string
+}) {
+  const building = data.buildings.find(item => String(item.id) === value.building)
+  const floors = new Set<number>()
+  for (let floor = -(building?.basementFloorCount ?? 0); floor <= (building?.floorCount ?? 0); floor++) {
+    if (floor !== 0) floors.add(floor)
+  }
+  for (const node of data.nodes) {
+    if (!node.virtualNode && node.floor != null && buildingMatches(node, value.building)) floors.add(node.floor)
+  }
+  return <div className="admin-floor-picker">
+    <label>{label} 건물<select value={value.building}
+      onChange={event => onChange({ building: event.target.value, floor: '' })}>
+      <option value="">전체 건물</option><option value="outside">외부</option>
+      {data.buildings.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+    </select></label>
+    <label>{label} 층<select value={value.floor}
+      onChange={event => onChange({ ...value, floor: event.target.value })}>
+      <option value="">전체 층</option><option value="none">층 미지정</option>
+      {[...floors].sort((a, b) => a - b).map(floor => <option value={floor} key={floor}>{floorName(floor)}</option>)}
+    </select></label>
+  </div>
+}
 
 export default function AdminMapEditor() {
   const [data, setData] = useState<MapData>({ buildings: [], nodes: [], edges: [] })
@@ -17,6 +49,10 @@ export default function AdminMapEditor() {
   const selectedRef = useRef<number[]>([])
   const [selectedBuildingId, setSelectedBuildingId] = useState<number>()
   const [selectedEdgeId, setSelectedEdgeId] = useState<number>()
+  const [view, setView] = useState<FloorFilter>(allFloors)
+  const [targetView, setTargetView] = useState<FloorFilter>(allFloors)
+  const [targetId, setTargetId] = useState('')
+  const [focusPoint, setFocusPoint] = useState<{ latitude: number; longitude: number }>()
   const [deletedBuildingIds, setDeletedBuildingIds] = useState<number[]>([])
   const [deletedNodeIds, setDeletedNodeIds] = useState<number[]>([])
   const [deletedEdgeIds, setDeletedEdgeIds] = useState<number[]>([])
@@ -29,19 +65,32 @@ export default function AdminMapEditor() {
   useEffect(() => { dataRef.current = data }, [data])
 
   useEffect(() => { getMapData().then(setData).catch(() => setMessage('서버에서 지도 데이터를 불러오지 못했습니다.')) }, [])
-  const visibleNodes = useMemo(() => data.nodes.filter(node => !node.virtualNode), [data.nodes])
+  const nodesById = useMemo(() => new Map(data.nodes.map(node => [node.id, node])), [data.nodes])
+  const visibleNodes = useMemo(() => data.nodes.filter(node => !node.virtualNode && floorMatches(node, view)), [data.nodes, view])
   const visibleNodeIds = useMemo(() => new Set(visibleNodes.map(node => node.id)), [visibleNodes])
   const visibleEdges = useMemo(() => data.edges.filter(edge =>
     visibleNodeIds.has(edge.startNodeId) && visibleNodeIds.has(edge.endNodeId)), [data.edges, visibleNodeIds])
+  const listedEdges = data.edges.filter(edge => visibleNodeIds.has(edge.startNodeId) || visibleNodeIds.has(edge.endNodeId))
+  const targetNodes = data.nodes.filter(node => !node.virtualNode && node.id !== selected[0] && floorMatches(node, targetView))
+  const describeNode = (node?: MapNode) => {
+    if (!node) return '지점 없음'
+    const building = data.buildings.find(item => item.id === node.buildingId)
+    return `${building?.name ?? '외부'} · ${floorName(node.floor)} · ${node.name}`
+  }
   const mapPlaces = useMemo(() => visibleNodes.map(node => ({
-    id: node.id, name: node.name, detail: node.floor ? `${node.floor}층` : '외부',
+    id: node.id, name: node.name, detail: floorName(node.floor),
     latitude: node.latitude, longitude: node.longitude,
   })), [visibleNodes])
   const buildingPlaces = useMemo(() => data.buildings.map(building => ({
     id: building.id, name: building.name, detail: building.detail,
     latitude: building.latitude, longitude: building.longitude,
   })), [data.buildings])
-  const fallback = mapPlaces[0] ?? { id: 0, name: '숙명여대', detail: '', latitude: 37.54525, longitude: 126.96455 }
+  const fallback = mapPlaces.find(place => place.id === selected[0])
+    ?? { id: 0, name: '숙명여대', detail: '', latitude: 37.54525, longitude: 126.96455 }
+  const showNode = (node: MapNode) => {
+    setView({ building: String(node.buildingId ?? 'outside'), floor: String(node.floor ?? 'none') })
+    setFocusPoint({ latitude: node.latitude, longitude: node.longitude })
+  }
 
   const addNode = useCallback((latitude: number, longitude: number) => {
     if (modeRef.current === 'ADD_BUILDING') {
@@ -58,13 +107,15 @@ export default function AdminMapEditor() {
     }
     if (modeRef.current !== 'ADD_NODE') return
     const id = -Date.now()
-    const node: MapNode = { id, name: '새 보행 구역', latitude, longitude, floor: null, nodeType: 'LOBBY',
-      buildingId: null, indoorX: null, indoorY: null, virtualNode: false }
+    const buildingId = dataRef.current.buildings.find(item => String(item.id) === view.building)?.id ?? null
+    const floor = view.floor && view.floor !== 'none' ? Number(view.floor) : null
+    const node: MapNode = { id, name: '새 보행 구역', latitude, longitude, floor, nodeType: 'LOBBY',
+      buildingId, indoorX: null, indoorY: null, virtualNode: false }
     setData(value => ({ ...value, nodes: [...value.nodes, node] }))
     setSelectedBuildingId(undefined)
     setSelectedEdgeId(undefined)
     setSelected([id]); setMessage('새 노드가 추가되었습니다. 오른쪽에서 속성을 수정하세요.')
-  }, [])
+  }, [view])
 
   const createEdge = useCallback((startNodeId: number, endNodeId: number) => {
     if (startNodeId === endNodeId) {
@@ -89,11 +140,13 @@ export default function AdminMapEditor() {
     }
     const distance = haversine(a.latitude, a.longitude, b.latitude, b.longitude)
     const sameBuilding = a.buildingId != null && a.buildingId === b.buildingId
+    const connectingBuildings = a.buildingId != null && b.buildingId != null && !sameBuilding
+      && a.nodeType === 'CONNECTOR' && b.nodeType === 'CONNECTOR'
     const edge: MapEdge = {
       id: -Date.now(), startNodeId: a.id, endNodeId: b.id,
-      pathType: sameBuilding ? 'CORRIDOR' : 'OUTDOOR',
+      pathType: connectingBuildings ? 'BUILDING_CONNECTION' : sameBuilding ? 'CORRIDOR' : 'OUTDOOR',
       distanceMeters: Math.round(distance), durationSeconds: Math.round(distance * 1.5),
-      indoor: sameBuilding, rainExposure: sameBuilding ? 0 : 1,
+      indoor: sameBuilding || connectingBuildings, rainExposure: sameBuilding || connectingBuildings ? 0 : 1,
       stairCount: 0, wheelchairAccessible: true, bidirectional: true,
       connectionFloors: [],
     }
@@ -126,6 +179,8 @@ export default function AdminMapEditor() {
       if (currentSelection.length !== 1) {
         selectedRef.current = [id]
         setSelected([id])
+        setTargetId('')
+        setTargetView(allFloors)
         setMessage('연결할 두 번째 노드를 선택하세요.')
         return
       }
@@ -204,6 +259,7 @@ export default function AdminMapEditor() {
       })
       const fresh = await getMapData()
       setData(fresh)
+      if (Number(view.building) < 0) setView(allFloors)
       setDeletedNodeIds([])
       setDeletedEdgeIds([])
       setDeletedBuildingIds([])
@@ -234,6 +290,11 @@ export default function AdminMapEditor() {
       nodes: value.nodes.map(node => node.buildingId === id ? { ...node, buildingId: null } : node),
     }))
     if (selectedBuildingId === id) setSelectedBuildingId(undefined)
+    if (view.building === String(id)) setView(allFloors)
+    if (targetView.building === String(id)) {
+      setTargetView(allFloors)
+      setTargetId('')
+    }
     localStorage.setItem('noongill-map-published-at', String(Date.now()))
     setMessage(`${name} 건물을 DB에서 삭제했습니다.`)
   }
@@ -254,20 +315,50 @@ export default function AdminMapEditor() {
         {saving ? '저장 중…' : '저장하고 게시'}
       </button>
     </div>
+    <section className="admin-map-filter" aria-label="지도 표시 범위">
+      <FloorPicker data={data} value={view} onChange={setView} label="표시할" />
+    </section>
     <main className="admin-workspace">
       <section className="admin-map"><NaverMap places={mapPlaces} start={fallback} end={fallback}
         buildingPlaces={buildingPlaces} selectedBuildingId={selectedBuildingId}
         graphNodes={visibleNodes} graphEdges={visibleEdges}
-        compactMarkers preserveViewport
+        compactMarkers preserveViewport focusPoint={focusPoint}
         onMapClick={addNode} onPlaceClick={selectNode}
         onPlaceMove={mode === 'ADD_EDGE' ? undefined : moveNode}
         onBuildingClick={selectBuilding} /></section>
       <aside className="admin-panel">
         <p className="admin-message">{message}</p>
-        {mode === 'ADD_EDGE' && <p className="field-help">지도에서 연결 양쪽의 지점을 차례로 선택하세요.</p>}
+        {mode === 'ADD_EDGE' && <div className="property-form admin-connect">
+          {!selectedNode ? <p className="field-help">지도 또는 지점 목록에서 연결 시작점을 선택하세요.</p> : <>
+            <h3>시작점</h3>
+            <span>{describeNode(selectedNode)}</span>
+            <button type="button" onClick={() => { selectedRef.current = []; setSelected([]) }}>시작점 다시 선택</button>
+            <FloorPicker data={data} value={targetView} label="연결할"
+              onChange={value => { setTargetView(value); setTargetId('') }} />
+            <label>연결할 지점<select value={targetId} onChange={event => setTargetId(event.target.value)}>
+              <option value="">지점 선택</option>
+              {targetNodes.map(node => <option value={node.id} key={node.id}>{describeNode(node)}</option>)}
+            </select></label>
+            <div className="admin-node-actions">
+              <button type="button" disabled={!targetId} onClick={() => {
+                const target = nodesById.get(Number(targetId))
+                if (target) showNode(target)
+              }}>대상 위치 보기</button>
+              <button type="button" disabled={!targetId}
+                onClick={() => createEdge(selectedNode.id, Number(targetId))}>연결 추가</button>
+            </div>
+          </>}
+        </div>}
         {selectedEdge ? <div className="property-form edge-property-form">
           <h3>Edge 속성</h3>
-          <small>{selectedEdgeStart?.name} → {selectedEdgeEnd?.name}</small>
+          <div className="admin-node-actions">
+            {selectedEdgeStart && <button type="button" onClick={() => showNode(selectedEdgeStart)}>
+              출발 · {describeNode(selectedEdgeStart)}
+            </button>}
+            {selectedEdgeEnd && <button type="button" onClick={() => showNode(selectedEdgeEnd)}>
+              도착 · {describeNode(selectedEdgeEnd)}
+            </button>}
+          </div>
           <label>이동 구간 유형<select value={selectedEdge.pathType}
             onChange={e => updateEdge({ pathType: e.target.value })}>
             {[
@@ -308,7 +399,7 @@ export default function AdminMapEditor() {
           <label>지하 층수<input type="number" min="0" value={selectedBuilding.basementFloorCount ?? 0}
             onChange={e => updateBuilding({ basementFloorCount: Math.max(0, Number(e.target.value) || 0) })}/></label>
           <small>{selectedBuilding.latitude.toFixed(7)}, {selectedBuilding.longitude.toFixed(7)}</small>
-        </div> : selectedNode ? <div className="property-form">
+        </div> : selectedNode && mode !== 'ADD_EDGE' ? <div className="property-form">
           <label>이름<input value={selectedNode.name} onChange={e => updateNode({ name: e.target.value })}/></label>
           <label>유형<select value={selectedNode.nodeType} onChange={e => updateNode({ nodeType: e.target.value })}>
             {[
@@ -326,7 +417,11 @@ export default function AdminMapEditor() {
             <option value="">없음</option>{data.buildings.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}</select></label>
           <label>층<input type="number" value={selectedNode.floor ?? ''} onChange={e => updateNode({ floor: e.target.value ? Number(e.target.value) : null })}/></label>
           <small>{selectedNode.latitude.toFixed(7)}, {selectedNode.longitude.toFixed(7)}</small>
-        </div> : <p>ADD_BUILDING과 ADD_NODE는 지도를 클릭해 추가하고, ADD_EDGE는 노드 두 개를 순서대로 선택합니다.</p>}
+        </div> : null}
+        <h3>표시 중인 지점 {visibleNodes.length}개</h3>
+        <div className="admin-node-list">{visibleNodes.map(node =>
+          <button type="button" aria-pressed={selected.includes(node.id)} key={node.id}
+            onClick={() => selectNode(node.id)}>{describeNode(node)}</button>)}</div>
         <h3>건물 {data.buildings.length}개</h3>
         <div className="building-list">{data.buildings.map(building =>
           <div className={selectedBuildingId === building.id ? 'active' : ''} key={building.id}>
@@ -336,11 +431,20 @@ export default function AdminMapEditor() {
             <button className="building-delete" aria-label={`${building.name} 삭제`}
               onClick={() => void deleteBuilding(building.id, building.name)}>삭제</button>
           </div>)}</div>
-        <h3>Edge {data.edges.length}개</h3>
-        <div className="edge-list">{data.edges.map(edge => <div
-          className={selectedEdgeId === edge.id ? 'active' : ''} key={edge.id}
-          onClick={() => { setSelectedEdgeId(edge.id); setSelected([]); setSelectedBuildingId(undefined) }}>
-          <span>{edge.startNodeId} → {edge.endNodeId}</span><b>{edge.pathType} · {Math.round(edge.distanceMeters)}m{edge.connectionFloors?.length ? ` · ${edge.connectionFloors.map(floor => floor < 0 ? `B${Math.abs(floor)}` : `${floor}층`).join(', ')}` : ''}</b>
+        <h3>현재 범위의 연결 {listedEdges.length}개</h3>
+        <div className="edge-list">{listedEdges.map(edge => <div
+          className={selectedEdgeId === edge.id ? 'active' : ''} key={edge.id}>
+          <button type="button" className="edge-select" onClick={() => {
+            const start = nodesById.get(edge.startNodeId)
+            const end = nodesById.get(edge.endNodeId)
+            const anchor = visibleNodeIds.has(edge.startNodeId) ? start : end
+            if (anchor) showNode(anchor)
+            selectedRef.current = []
+            setSelectedEdgeId(edge.id)
+            setSelected([])
+            setSelectedBuildingId(undefined)
+          }}>{describeNode(nodesById.get(edge.startNodeId))} {edge.bidirectional ? '↔' : '→'} {describeNode(nodesById.get(edge.endNodeId))}</button>
+          <b>{edge.pathType} · {Math.round(edge.distanceMeters)}m</b>
           <button onClick={event => {
             event.stopPropagation()
             setData(v => ({...v, edges: v.edges.filter(e => e.id !== edge.id)}))

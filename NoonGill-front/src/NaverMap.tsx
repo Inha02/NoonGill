@@ -10,6 +10,7 @@ export type MapPlace = {
 
 type MapInstance = {
   fitBounds: (bounds: unknown, options?: Record<string, number>) => void
+  setCenter: (position: unknown) => void
   destroy: () => void
 }
 
@@ -53,6 +54,7 @@ type NaverMapProps = {
   graphEdges?: Array<{ startNodeId: number; endNodeId: number; indoor: boolean }>
   compactMarkers?: boolean
   preserveViewport?: boolean
+  focusPoint?: { latitude: number; longitude: number }
   onMapClick?: (latitude: number, longitude: number) => void
   onPlaceClick?: (id: number) => void
   onPlaceMove?: (id: number, latitude: number, longitude: number) => void
@@ -90,6 +92,7 @@ function NaverMap({
   graphNodes = EMPTY_GRAPH_NODES, graphEdges = EMPTY_GRAPH_EDGES,
   compactMarkers = false,
   preserveViewport = false,
+  focusPoint,
   onMapClick, onPlaceClick, onPlaceMove, onBuildingClick,
 }: NaverMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -122,6 +125,13 @@ function NaverMap({
       map.destroy()
     }
   }, [])
+
+  useEffect(() => {
+    const maps = window.naver?.maps
+    if (focusPoint && maps) {
+      mapRef.current?.setCenter(new maps.LatLng(focusPoint.latitude, focusPoint.longitude))
+    }
+  }, [focusPoint])
 
   useEffect(() => {
     const map = mapRef.current
@@ -193,11 +203,11 @@ function NaverMap({
       }))
     })
 
-    const sourcePoints = routePoints.length > 1 ? routePoints : [start, end]
+    const sourcePoints = routePoints.length > 1 ? routePoints : compactMarkers ? [] : [start, end]
     const routeCoordinates = sourcePoints.map(point => new maps.LatLng(point.latitude, point.longitude))
     routeCoordinates.forEach(coordinate => bounds.extend(coordinate))
 
-    overlays.push(new maps.Polyline({
+    if (routeCoordinates.length > 1) overlays.push(new maps.Polyline({
       map,
       path: routeCoordinates,
       strokeColor: '#ffffff',
@@ -206,7 +216,7 @@ function NaverMap({
       strokeLineCap: 'round',
       strokeLineJoin: 'round',
     }))
-    overlays.push(new maps.Polyline({
+    if (routeCoordinates.length > 1) overlays.push(new maps.Polyline({
       map,
       path: routeCoordinates,
       strokeColor: '#335fda',

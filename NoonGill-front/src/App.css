@@ -189,6 +189,16 @@ footer strong { color: var(--navy); font-size: 15px; } footer small { margin-lef
 .admin-toolbar button { padding: 9px 13px; border: 1px solid var(--line); border-radius: 7px; color: #68718b; background: white; font-size: 11px; font-weight: 700; }
 .admin-toolbar button.active { color: white; border-color: var(--blue); background: var(--blue); }
 .admin-toolbar .publish-button { margin-left: auto; color: white; border-color: #198754; background: #198754; }
+.admin-map-filter { padding: 9px 24px; border-bottom: 1px solid var(--line); background: white; }
+.admin-map-filter .admin-floor-picker { max-width: 460px; }
+.admin-floor-picker { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 8px; }
+.admin-floor-picker label { display: grid; min-width: 0; gap: 4px; color: var(--muted); font-size: 11px; }
+.admin-floor-picker select { min-width: 0; width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--ink); }
+.admin-connect { padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 12px; font-size: 12px; }
+.admin-connect h3 { margin: 0; }
+.admin-node-actions, .admin-node-list { display: grid; gap: 5px; }
+.admin-node-actions button, .admin-node-list button, .admin-connect > button { padding: 7px; text-align: left; border: 1px solid var(--line); border-radius: 6px; color: var(--navy); background: white; font-size: 11px; overflow-wrap: anywhere; }
+.admin-node-list button[aria-pressed="true"] { border-color: var(--blue); background: var(--pale-blue); }
 .admin-workspace { padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; }
 .admin-map { height: calc(100vh - 122px); min-height: 600px; position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: white; }
 .admin-map .naver-map { height: 100%; min-height: 100%; }
@@ -233,6 +243,7 @@ footer strong { color: var(--navy); font-size: 15px; } footer small { margin-lef
 .edge-list > div { cursor: pointer; border: 1px solid transparent; }
 .edge-list > div.active { border-color: var(--blue); background: var(--pale-blue); }
 .edge-list b { grid-column: 1; color: #68718b; }.edge-list button { grid-column: 2; grid-row: 1/3; border: 0; color: #c44; background: transparent; font-size: 9px; }
+.edge-list .edge-select { grid-column: 1; grid-row: 1; padding: 0; text-align: left; color: var(--ink); font-size: 11px; overflow-wrap: anywhere; }
 
 @media (max-width: 960px) {
   .route-controls { grid-template-columns: 1fr; }
