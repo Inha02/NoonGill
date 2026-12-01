@@ -100,10 +100,9 @@ public class MapController {
         List<RouteResponse> routes = graphService.rankedRoutes(resolve(request.start()), resolve(request.destination()),
                 request.destination().buildingId(), request.destination().floor(), limit);
         List<RouteResponse> result = new ArrayList<>();
-        boolean fastestSeen = false;
+        Set<RouteType> primarySeen = new HashSet<>();
         for (RouteResponse route : routes) {
-            if (route.routeType() != RouteType.FASTEST || !fastestSeen) {
-                if (route.routeType() == RouteType.FASTEST) fastestSeen = true;
+            if (primarySeen.add(route.routeType())) {
                 result.add(route);
                 continue;
             }
@@ -118,7 +117,7 @@ public class MapController {
     }
 
     private String recommendationId(String scope, RouteResponse route) {
-        StringJoiner identity = new StringJoiner("|").add(scope);
+        StringJoiner identity = new StringJoiner("|").add(scope).add(route.routeType().name());
         for (RoutePointResponse point : route.points()) {
             identity.add(point.nodeId() > 0 ? "node:" + point.nodeId()
                     : "virtual:" + point.buildingId() + ":" + point.floor() + ":" + point.nodeType()

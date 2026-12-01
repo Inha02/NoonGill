@@ -7,13 +7,14 @@ import org.springframework.stereotype.Service;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 
 import static com.inha.noongill.map.MapDtos.*;
 
 @Service
 @RequiredArgsConstructor
 public class GraphService {
-    static final int ALTERNATIVE_LIMIT = 10;
+    static final int ALTERNATIVE_LIMIT = 20;
     private static final double ELEVATOR_BOARDING_SECONDS = 30;
     private static final double STAIR_ROUTE_PENALTY_SECONDS = 45;
     private static final double MAX_VERTICAL_TRANSFER_METERS = 3;
@@ -322,12 +323,91 @@ public class GraphService {
             alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> verticalMode(arc) != 2, alternativeLimit));
             alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> verticalMode(arc) != 1, alternativeLimit));
         }
-        alternatives.stream().sorted(ALTERNATIVE_PATH_ORDER)
+        List<DistancePath> distanceAlternatives = alternatives.stream().sorted(ALTERNATIVE_PATH_ORDER)
                 .filter(path -> shown.add(path.nodes())).limit(alternativeLimit)
-                .map(path -> describeRoute(snapshot, RouteType.FASTEST, path.nodes(),
-                        path.arcs().stream().map(arc -> arc.edge().getId()).toList()))
-                .forEach(results::add);
+                .toList();
+        distanceAlternatives.forEach(path -> results.add(describeRoute(snapshot, RouteType.FASTEST, path.nodes(),
+                path.arcs().stream().map(arc -> arc.edge().getId()).toList())));
+        for (RouteType type : List.of(RouteType.RAIN_FREE, RouteType.DEFAULT)) {
+            Set<List<Long>> categoryShown = new HashSet<>();
+            results.stream().filter(result -> result.routeType() == type).map(this::routeNodes).forEach(categoryShown::add);
+            List<DistancePath> categoryPaths = type == RouteType.DEFAULT
+                    ? defaultAlternatives(snapshot, sources, destinations, destinationBuildingId,
+                            destinationFloor, categoryShown, alternativeLimit)
+                    : categoryAlternatives(snapshot, sources, destinations, categoryShown, type, alternativeLimit);
+            categoryPaths.stream().sorted(ALTERNATIVE_PATH_ORDER).limit(alternativeLimit).forEach(path -> {
+                if (categoryShown.add(path.nodes())) results.add(describeRoute(snapshot, type, path.nodes(),
+                        path.arcs().stream().map(arc -> arc.edge().getId()).toList()));
+            });
+        }
         return results;
+    }
+
+    private List<DistancePath> categoryAlternatives(Graph snapshot, Set<Long> sources, Set<Long> destinations,
+                                                    Set<List<Long>> existing, RouteType type, int limit) {
+        RouteResponse primary = route(snapshot, sources, destinations, type);
+        boolean needsTransfer = usesBothVerticalModes(primary);
+        List<DistancePath> candidates = new ArrayList<>();
+        List<Predicate<Arc>> verticalFilters = needsTransfer ? List.of(arc -> true)
+                : List.of(arc -> verticalMode(arc) != 2, arc -> verticalMode(arc) != 1);
+        for (Predicate<Arc> verticalFilter : verticalFilters) {
+            Predicate<Arc> canTraverse = arc -> verticalFilter.test(arc)
+                    && (type != RouteType.ACCESSIBLE
+                    || (arc.edge().isWheelchairAccessible() && arc.edge().getStairCount() == 0));
+            candidates.addAll(pathAlternatives(snapshot, sources, destinations, existing, canTraverse,
+                    arc -> weight(arc.edge(), type), limit));
+        }
+        return candidates.stream().collect(java.util.stream.Collectors.toMap(DistancePath::nodes, path -> path,
+                (left, right) -> left.meters() <= right.meters() ? left : right))
+                .values().stream().sorted(ALTERNATIVE_PATH_ORDER).limit(limit).toList();
+    }
+
+    private List<DistancePath> defaultAlternatives(Graph snapshot, Set<Long> sources, Set<Long> destinations,
+                                                   Long destinationBuildingId, Integer destinationFloor,
+                                                   Set<List<Long>> existing, int limit) {
+        if (destinationBuildingId == null) return List.of();
+        Set<Long> buildingPoints = new HashSet<>();
+        List<Long> entrances = new ArrayList<>();
+        for (RouteNode node : snapshot.nodes().values()) {
+            if (node.getBuilding() == null || node.getBuilding().getId() != destinationBuildingId) continue;
+            buildingPoints.add(node.getId());
+            if (Objects.equals(node.getFloor(), node.getBuilding().firstAboveGroundFloor())
+                    && node.getNodeType() == RouteNode.NodeType.ENTRANCE) entrances.add(node.getId());
+        }
+        boolean startsInside = sources.stream().anyMatch(buildingPoints::contains);
+        List<DistancePath> candidates = new ArrayList<>();
+        for (long entrance : entrances) {
+            Predicate<Arc> approachFilter = arc -> startsInside || arc.to() == entrance || !buildingPoints.contains(arc.to());
+            for (DistancePath approach : pathAlternatives(snapshot, sources, Set.of(entrance), existing,
+                    approachFilter, arc -> duration(arc.edge())
+                            + (arc.edge().getPathType() == RouteEdge.PathType.STAIRS ? STAIR_ROUTE_PENALTY_SECONDS : 0), limit)) {
+                List<Long> nodes = new ArrayList<>(approach.nodes());
+                List<Arc> arcs = new ArrayList<>(approach.arcs());
+                if (destinationFloor != null && !Objects.equals(destinationFloor,
+                        snapshot.nodes().get(entrance).getFloor())) {
+                    try {
+                        RouteResponse inside = route(snapshot, Set.of(entrance), destinations, RouteType.DEFAULT,
+                                arc -> buildingPoints.contains(arc.to()) && arc.edge().isIndoor());
+                        List<Long> insideNodes = inside.points().stream().map(RoutePointResponse::nodeId).toList();
+                        for (int index = 1; index < insideNodes.size(); index++) {
+                            long from = insideNodes.get(index - 1), to = insideNodes.get(index);
+                            Arc arc = snapshot.adjacency().getOrDefault(from, List.of()).stream()
+                                    .filter(candidate -> candidate.to() == to).findFirst().orElse(null);
+                            if (arc == null) throw new IllegalStateException("실내 기본 경로 연결을 찾을 수 없습니다.");
+                            nodes.add(to);
+                            arcs.add(arc);
+                        }
+                    } catch (IllegalStateException ignored) {
+                        continue;
+                    }
+                }
+                candidates.add(new DistancePath(List.copyOf(nodes), List.copyOf(arcs),
+                        arcs.stream().mapToDouble(arc -> duration(arc.edge())
+                                + (arc.edge().getPathType() == RouteEdge.PathType.STAIRS ? STAIR_ROUTE_PENALTY_SECONDS : 0)).sum()));
+            }
+        }
+        return candidates.stream().filter(path -> !existing.contains(path.nodes()))
+                .sorted(Comparator.comparingDouble(DistancePath::meters)).limit(limit).toList();
     }
 
     private int verticalMode(Arc arc) {
@@ -345,12 +425,19 @@ public class GraphService {
 
     private List<DistancePath> distanceAlternatives(Graph snapshot, Set<Long> sources, Set<Long> destinations,
                                                     Set<List<Long>> existing, Predicate<Arc> canTraverse, int limit) {
+        return pathAlternatives(snapshot, sources, destinations, existing, canTraverse,
+                arc -> arc.edge().getDistanceMeters(), limit);
+    }
+
+    private List<DistancePath> pathAlternatives(Graph snapshot, Set<Long> sources, Set<Long> destinations,
+                                                Set<List<Long>> existing, Predicate<Arc> canTraverse,
+                                                ToDoubleFunction<Arc> edgeCost, int limit) {
         Set<List<Long>> shown = new HashSet<>(existing);
         List<DistancePath> results = new ArrayList<>();
         List<DistancePath> explored = new ArrayList<>();
         PriorityQueue<DistancePath> candidates = new PriorityQueue<>(ALTERNATIVE_PATH_ORDER);
         Set<List<Arc>> queued = new HashSet<>();
-        DistancePath next = shortestDistance(snapshot, sources, destinations, Set.of(), Set.of(), canTraverse);
+        DistancePath next = shortestDistance(snapshot, sources, destinations, Set.of(), Set.of(), canTraverse, edgeCost);
         // Yen's algorithm keeps candidates from earlier deviations and emits paths by distance.
         while (next != null && results.size() < limit) {
             explored.add(next);
@@ -360,7 +447,7 @@ public class GraphService {
             if (results.size() == limit) break;
             Set<Long> unusedSources = new HashSet<>(sources);
             explored.forEach(path -> unusedSources.remove(path.nodes().getFirst()));
-            queuePath(shortestDistance(snapshot, unusedSources, destinations, Set.of(), Set.of(), canTraverse), candidates, queued);
+            queuePath(shortestDistance(snapshot, unusedSources, destinations, Set.of(), Set.of(), canTraverse, edgeCost), candidates, queued);
             Set<Long> blocked = new HashSet<>();
             double prefixMeters = 0;
             for (int i = 0; i < next.arcs().size(); i++) {
@@ -371,7 +458,7 @@ public class GraphService {
                     if (path.arcs().size() > i && path.nodes().getFirst().equals(next.nodes().getFirst())
                             && path.arcs().subList(0, i).equals(prefix)) excluded.add(path.arcs().get(i));
                 }
-                DistancePath suffix = shortestDistance(snapshot, Set.of(spur), destinations, blocked, excluded, canTraverse);
+                DistancePath suffix = shortestDistance(snapshot, Set.of(spur), destinations, blocked, excluded, canTraverse, edgeCost);
                 if (suffix != null) {
                     List<Arc> arcs = new ArrayList<>(prefix);
                     arcs.addAll(suffix.arcs());
@@ -380,7 +467,7 @@ public class GraphService {
                     queuePath(new DistancePath(nodes, arcs, prefixMeters + suffix.meters()), candidates, queued);
                 }
                 blocked.add(spur);
-                prefixMeters += next.arcs().get(i).edge().getDistanceMeters();
+                prefixMeters += edgeCost.applyAsDouble(next.arcs().get(i));
             }
             next = candidates.poll();
         }
@@ -447,6 +534,13 @@ public class GraphService {
 
     private DistancePath shortestDistance(Graph snapshot, Set<Long> starts, Set<Long> ends,
                                           Set<Long> blocked, Set<Arc> excluded, Predicate<Arc> canTraverse) {
+        return shortestDistance(snapshot, starts, ends, blocked, excluded, canTraverse,
+                arc -> arc.edge().getDistanceMeters());
+    }
+
+    private DistancePath shortestDistance(Graph snapshot, Set<Long> starts, Set<Long> ends,
+                                          Set<Long> blocked, Set<Arc> excluded, Predicate<Arc> canTraverse,
+                                          ToDoubleFunction<Arc> edgeCost) {
         Map<Long, DistanceEntry> best = new HashMap<>();
         Map<Long, Arc> previous = new HashMap<>();
         PriorityQueue<DistanceEntry> queue = new PriorityQueue<>(ALTERNATIVE_STEP_ORDER);
@@ -470,7 +564,7 @@ public class GraphService {
             }
             for (Arc arc : snapshot.adjacency().getOrDefault(entry.node(), List.of())) {
                 if (blocked.contains(arc.to()) || excluded.contains(arc) || !canTraverse.test(arc)) continue;
-                DistanceEntry candidate = new DistanceEntry(arc.to(), entry.meters() + arc.edge().getDistanceMeters());
+                DistanceEntry candidate = new DistanceEntry(arc.to(), entry.meters() + edgeCost.applyAsDouble(arc));
                 DistanceEntry currentBest = best.get(arc.to());
                 if (currentBest == null || ALTERNATIVE_STEP_ORDER.compare(candidate, currentBest) < 0) {
                     best.put(arc.to(), candidate);

@@ -79,7 +79,7 @@ function RoutePage({ preview = false }: { preview?: boolean }) {
   const [selectedRoute, setSelectedRoute] = useState(0)
   const requestId = useRef(0)
   const route = routes[selectedRoute]
-  const alternatives = routes.filter(option => option.recommendationId)
+  const alternativeNumbers = new Map<string, number>()
   const [error, setError] = useState('')
   const [savingRecommendation, setSavingRecommendation] = useState(false)
   const [recommendationMessage, setRecommendationMessage] = useState('')
@@ -191,7 +191,7 @@ function RoutePage({ preview = false }: { preview?: boolean }) {
             onChange={event => setSelectedRoute(Number(event.target.value))}>
             {routes.map((option, index) => <option value={index} key={index}>
               {option.recommendationId
-                ? `${preview ? '대체 경로' : '추천 경로'} ${alternatives.indexOf(option) + 1}${preview && option.recommended ? ' ★' : ''}`
+                ? `${preview ? '' : '추천 · '}${option.routeType === 'DEFAULT' ? '기본 경로 대체' : option.routeType === 'RAIN_FREE' ? '실내 우선 대체' : '빠른 경로 대체'} ${(() => { const number = (alternativeNumbers.get(option.routeType) ?? 0) + 1; alternativeNumbers.set(option.routeType, number); return number })()}${preview && option.recommended ? ' ★' : ''}`
                 : option.routeType === 'DEFAULT' ? '기본 경로'
                 : option.routeType === 'RAIN_FREE' ? '실내 우선'
                 : '빠른 경로'}

@@ -36,8 +36,8 @@ class RouteRecommendationTest {
         graph.reload();
 
         var routes = graph.rankedRoutes(Set.of(1L), Set.of(2L), null, null, 10);
-        assertEquals(List.of(9.0, 20.0, 24.0), routes.subList(2, routes.size()).stream()
-                .map(RouteResponse::totalDistanceMeters).toList());
+        assertEquals(List.of(9.0, 20.0, 24.0), routes.stream().filter(route -> route.routeType() == RouteType.FASTEST)
+                .skip(1).map(RouteResponse::totalDistanceMeters).toList());
     }
 
     @Test
@@ -58,11 +58,19 @@ class RouteRecommendationTest {
         RouteResponse defaultRoute = route(RouteType.DEFAULT, 1, 5, 2);
         RouteResponse indoor = route(RouteType.RAIN_FREE, 1, 4, 2);
         RouteResponse alternative = route(RouteType.FASTEST, 1, 3, 2);
+        RouteResponse indoorAlternative = route(RouteType.RAIN_FREE, 1, 6, 2);
+        RouteResponse defaultAlternative = route(RouteType.DEFAULT, 1, 7, 2);
         when(graph.rankedRoutes(sources, destinations, 20L, 2, 0)).thenReturn(List.of(defaultRoute, fastest, indoor));
-        when(graph.rankedRoutes(sources, destinations, 20L, 2, 10)).thenReturn(List.of(defaultRoute, fastest, indoor, alternative));
+        when(graph.rankedRoutes(sources, destinations, 20L, 2, 20)).thenReturn(
+                List.of(defaultRoute, fastest, indoor, alternative, indoorAlternative, defaultAlternative));
 
         assertEquals(List.of(defaultRoute, fastest, indoor), controller.routes(search, true));
-        RouteResponse candidate = controller.reviewRoutes(search).getLast();
+        var review = controller.reviewRoutes(search);
+        assertEquals(List.of(RouteType.FASTEST, RouteType.RAIN_FREE, RouteType.DEFAULT),
+                review.stream().filter(route -> route.recommendationId() != null)
+                        .map(RouteResponse::routeType).toList());
+        RouteResponse candidate = review.stream().filter(route -> route.routeType() == RouteType.FASTEST
+                && route.recommendationId() != null).findFirst().orElseThrow();
         assertFalse(candidate.recommended());
         assertNotNull(candidate.recommendationId());
         controller.updateRecommendation(new MapController.RecommendationChange(search, candidate.recommendationId(), true));
