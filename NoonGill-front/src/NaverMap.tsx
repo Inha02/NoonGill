@@ -51,7 +51,9 @@ type NaverMapProps = {
   buildingPlaces?: MapPlace[]
   selectedBuildingId?: number
   graphNodes?: Array<{ id: number; name: string; latitude: number; longitude: number }>
-  graphEdges?: Array<{ startNodeId: number; endNodeId: number; indoor: boolean }>
+  graphEdges?: Array<{ id: number; startNodeId: number; endNodeId: number; indoor: boolean }>
+  selectedEdgeId?: number
+  onEdgeClick?: (id: number) => void
   compactMarkers?: boolean
   preserveViewport?: boolean
   focusPoint?: { latitude: number; longitude: number }
@@ -64,7 +66,7 @@ type NaverMapProps = {
 const EMPTY_ROUTE_POINTS: Array<{ latitude: number; longitude: number }> = []
 const EMPTY_BUILDING_PLACES: MapPlace[] = []
 const EMPTY_GRAPH_NODES: Array<{ id: number; name: string; latitude: number; longitude: number }> = []
-const EMPTY_GRAPH_EDGES: Array<{ startNodeId: number; endNodeId: number; indoor: boolean }> = []
+const EMPTY_GRAPH_EDGES: NonNullable<NaverMapProps['graphEdges']> = []
 
 function markerIcon(place: MapPlace, selected: boolean) {
   const color = selected ? '#335fda' : '#5f6b65'
@@ -90,6 +92,7 @@ function NaverMap({
   places, start, end, routePoints = EMPTY_ROUTE_POINTS,
   buildingPlaces = EMPTY_BUILDING_PLACES, selectedBuildingId,
   graphNodes = EMPTY_GRAPH_NODES, graphEdges = EMPTY_GRAPH_EDGES,
+  selectedEdgeId, onEdgeClick,
   compactMarkers = false,
   preserveViewport = false,
   focusPoint,
@@ -192,17 +195,22 @@ function NaverMap({
       const from = graphNodeById.get(edge.startNodeId)
       const to = graphNodeById.get(edge.endNodeId)
       if (!from || !to) return
-      overlays.push(new maps.Polyline({
+      const selected = edge.id === selectedEdgeId
+      const line = new maps.Polyline({
         map,
         path: [
           new maps.LatLng(from.latitude, from.longitude),
           new maps.LatLng(to.latitude, to.longitude),
         ],
-        strokeColor: edge.indoor ? '#5b73b9' : '#8b948e',
-        strokeWeight: 2,
-        strokeOpacity: 0.32,
-        strokeStyle: edge.indoor ? 'solid' : 'shortdash',
-      }))
+        clickable: Boolean(onEdgeClick),
+        strokeColor: selected ? '#335fda' : edge.indoor ? '#5b73b9' : '#8b948e',
+        strokeWeight: selected ? 6 : onEdgeClick ? 4 : 2,
+        strokeOpacity: selected ? 1 : 0.32,
+        strokeStyle: selected || edge.indoor ? 'solid' : 'shortdash',
+        zIndex: selected ? 5 : 2,
+      })
+      overlays.push(line)
+      if (onEdgeClick) listeners.push(maps.Event.addListener(line, 'click', () => onEdgeClick(edge.id)))
     })
 
     const routeCoordinates = routePoints.map(point => new maps.LatLng(point.latitude, point.longitude))
@@ -239,7 +247,7 @@ function NaverMap({
     }
   }, [
     places, start, end, routePoints, buildingPlaces, selectedBuildingId,
-    graphNodes, graphEdges, compactMarkers, preserveViewport,
+    graphNodes, graphEdges, selectedEdgeId, onEdgeClick, compactMarkers, preserveViewport,
     onMapClick, onPlaceClick, onPlaceMove, onBuildingClick,
   ])
 

@@ -48,6 +48,7 @@ export default function AdminMapEditor() {
   const [selected, setSelected] = useState<number[]>([])
   const selectedRef = useRef<number[]>([])
   const nodePropertiesRef = useRef<HTMLDivElement>(null)
+  const edgePropertiesRef = useRef<HTMLDivElement>(null)
   const [selectedBuildingId, setSelectedBuildingId] = useState<number>()
   const [selectedEdgeId, setSelectedEdgeId] = useState<number>()
   const [view, setView] = useState<FloorFilter>(allFloors)
@@ -242,6 +243,15 @@ export default function AdminMapEditor() {
   ] : []
   const selectedBuilding = data.buildings.find(building => building.id === selectedBuildingId)
   const selectedEdge = data.edges.find(edge => edge.id === selectedEdgeId)
+  const selectEdge = useCallback((id: number) => {
+    selectedRef.current = []
+    setSelected([])
+    setSelectedBuildingId(undefined)
+    setSelectedEdgeId(id)
+  }, [])
+  useEffect(() => {
+    if (selectedEdgeId != null) edgePropertiesRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [selectedEdgeId])
   const selectedEdgeStart = selectedEdge
     ? data.nodes.find(node => node.id === selectedEdge.startNodeId) : undefined
   const selectedEdgeEnd = selectedEdge
@@ -333,7 +343,8 @@ export default function AdminMapEditor() {
     <main className="admin-workspace">
       <section className="admin-map"><NaverMap places={mapPlaces} start={fallback} end={fallback}
         buildingPlaces={buildingPlaces} selectedBuildingId={selectedBuildingId}
-        graphNodes={visibleNodes} graphEdges={visibleEdges}
+        graphNodes={visibleNodes} graphEdges={visibleEdges} selectedEdgeId={selectedEdgeId}
+        onEdgeClick={mode === 'SELECT' ? selectEdge : undefined}
         compactMarkers preserveViewport focusPoint={focusPoint}
         onMapClick={addNode} onPlaceClick={selectNode}
         onPlaceMove={mode === 'ADD_EDGE' ? undefined : moveNode}
@@ -361,8 +372,8 @@ export default function AdminMapEditor() {
             </div>
           </>}
         </div>}
-        {selectedEdge ? <div className="property-form edge-property-form">
-          <h3>Edge 속성</h3>
+        {selectedEdge ? <div className="property-form edge-property-form" ref={edgePropertiesRef}>
+          <h3>엣지 정보</h3>
           <div className="admin-node-actions">
             {selectedEdgeStart && <button type="button" onClick={() => showNode(selectedEdgeStart)}>
               출발 · {describeNode(selectedEdgeStart)}
@@ -450,7 +461,7 @@ export default function AdminMapEditor() {
               : '이동 범위를 설정하려면 건물을 지정하고 건물의 층수를 등록하세요.'}</p>
           </>}
           <small>{selectedNode.latitude.toFixed(7)}, {selectedNode.longitude.toFixed(7)}</small>
-        </div> : mode === 'SELECT' ? <p className="field-help">지도에서 노드 핀을 누르거나 아래 지점 목록에서 선택하세요.</p> : null}
+        </div> : mode === 'SELECT' ? <p className="field-help">지도에서 노드 핀이나 연결선을 누르면 속성을 수정할 수 있습니다.</p> : null}
         <h3>표시 중인 지점 {visibleNodes.length}개</h3>
         <div className="admin-node-list">{visibleNodes.map(node =>
           <button type="button" aria-pressed={selected.includes(node.id)} key={node.id}
@@ -472,10 +483,7 @@ export default function AdminMapEditor() {
             const end = nodesById.get(edge.endNodeId)
             const anchor = visibleNodeIds.has(edge.startNodeId) ? start : end
             if (anchor) showNode(anchor)
-            selectedRef.current = []
-            setSelectedEdgeId(edge.id)
-            setSelected([])
-            setSelectedBuildingId(undefined)
+            selectEdge(edge.id)
           }}>{describeNode(nodesById.get(edge.startNodeId))} {edge.bidirectional ? '↔' : '→'} {describeNode(nodesById.get(edge.endNodeId))}</button>
           <b>{edge.pathType} · {Math.round(edge.distanceMeters)}m</b>
           <button onClick={event => {
