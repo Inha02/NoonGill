@@ -52,7 +52,12 @@ button { cursor: pointer; }
 .start-dot { border-color: var(--blue); }
 .end-dot { border-color: #f06a69; }
 .field-line { height: 30px; background: var(--line); }
-.swap-button { position: absolute; right: -12px; top: 17px; width: 25px; height: 25px; border: 1px solid var(--line); border-radius: 50%; color: #68718b; background: white; z-index: 2; }
+.swap-button {
+  position: absolute; left: 50%; top: 50%; z-index: 2;
+  width: 28px; height: 28px; padding: 0; display: grid; place-items: center;
+  transform: translate(-50%, -50%); border: 1px solid var(--line); border-radius: 50%;
+  color: #68718b; background: white; font-size: 16px; line-height: 1;
+}
 .mode-fields { display: flex; gap: 5px; padding: 5px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.1); border-radius: 12px; }
 .mode-fields button { flex: 1; padding: 8px 5px; border: 0; border-radius: 8px; color: #b6c0d9; background: transparent; font-size: 11px; font-weight: 700; }
 .mode-fields button span { display: block; margin-bottom: 2px; font-size: 17px; }
@@ -75,37 +80,41 @@ button { cursor: pointer; }
 }
 .map-load-error strong { color: var(--navy); }
 .map-load-error span { max-width: 430px; font-size: 12px; line-height: 1.6; }
-.naver-marker { display: flex; align-items: center; flex-direction: column; filter: drop-shadow(0 3px 4px rgba(0,0,0,.18)); }
+.naver-marker { width: 24px; height: 24px; position: relative; filter: drop-shadow(0 3px 4px rgba(0,0,0,.18)); }
 .naver-marker span {
   width: 24px; height: 24px; display: grid; place-items: center; border: 2px solid white;
   border-radius: 50% 50% 50% 4px; color: white; transform: rotate(-45deg); font: 700 8px 'Noto Sans KR', sans-serif;
 }
 .naver-marker b {
-  margin-top: 5px; padding: 3px 7px; border-radius: 5px; color: #25304c; background: rgba(255,255,255,.94);
+  position: absolute; top: 30px; left: 50%; transform: translateX(-50%);
+  padding: 3px 7px; border-radius: 5px; color: #25304c; background: rgba(255,255,255,.94);
   font: 700 10px 'Noto Sans KR', sans-serif; white-space: nowrap;
 }
 .graph-node {
   width: 9px; height: 9px; border: 1.5px solid white; border-radius: 50%;
   background: #335fda; box-shadow: 0 1px 5px rgba(24,41,88,.55);
 }
-.building-marker { display: flex; align-items: center; flex-direction: column; filter: drop-shadow(0 3px 4px rgba(0,0,0,.18)); }
+.building-marker { width: 24px; height: 24px; position: relative; filter: drop-shadow(0 3px 4px rgba(0,0,0,.18)); }
 .building-marker span {
   width: 24px; height: 24px; display: grid; place-items: center; border: 2px solid white;
   border-radius: 7px 7px 7px 3px; color: white; background: #182958; font: 800 8px 'Noto Sans KR', sans-serif;
 }
 .building-marker b {
-  margin-top: 4px; padding: 3px 7px; border-radius: 5px; color: #182958;
+  position: absolute; top: 28px; left: 50%; transform: translateX(-50%);
+  padding: 3px 7px; border-radius: 5px; color: #182958;
   background: rgba(255,255,255,.95); font: 700 10px 'Noto Sans KR', sans-serif; white-space: nowrap;
 }
 .building-marker.selected span { background: #e35f5f; }
+.admin-map .naver-marker,
+.admin-map .building-marker { width: 17px; height: 17px; }
 .admin-map .naver-marker span {
   width: 17px; height: 17px; border-width: 1.5px; border-radius: 50% 50% 50% 3px; font-size: 6px;
 }
 .admin-map .building-marker span {
   width: 17px; height: 17px; border-width: 1.5px; border-radius: 5px 5px 5px 2px; font-size: 6px;
 }
-.admin-map .naver-marker b,
-.admin-map .building-marker b { margin-top: 3px; padding: 2px 5px; font-size: 9px; }
+.admin-map .naver-marker b { top: 22px; padding: 2px 5px; font-size: 9px; }
+.admin-map .building-marker b { top: 20px; padding: 2px 5px; font-size: 9px; }
 .map-grid { position: absolute; inset: 0; opacity: .32; background-image: linear-gradient(#cfd5cd 1px, transparent 1px), linear-gradient(90deg,#cfd5cd 1px,transparent 1px); background-size: 34px 34px; transform: rotate(-8deg) scale(1.15); }
 .road { position: absolute; height: 35px; border: 8px solid white; border-left: 0; border-right: 0; background: #d9ddd5; transform-origin: left center; }
 .road-one { width: 130%; left: -10%; top: 67%; transform: rotate(-21deg); }
@@ -132,7 +141,11 @@ button { cursor: pointer; }
 .result-card { padding: 25px; align-self: center; }
 .result-card.hidden { opacity: .45; }
 .result-header { display: flex; align-items: flex-start; justify-content: space-between; }
-.result-header h2 { max-width: 250px; margin: 8px 0 0; font-size: 18px; line-height: 1.45; letter-spacing: -.04em; }
+.result-header > div { min-width: 0; width: 100%; }
+.result-header h2 {
+  width: 100%; margin: 8px 0 0; font-size: 18px; line-height: 1.45;
+  letter-spacing: -.04em; word-break: keep-all; overflow-wrap: break-word;
+}
 .result-header h2 span { color: #a4aaba; font-weight: 400; }
 .result-badge { padding: 5px 8px; border-radius: 5px; color: var(--blue); background: var(--pale-blue); font-size: 10px; font-weight: 800; }
 .route-summary { margin: 22px 0 20px; padding: 17px; display: flex; align-items: baseline; gap: 12px; border-radius: 12px; background: #f7f8fb; }
@@ -237,7 +250,7 @@ footer strong { color: var(--navy); font-size: 15px; } footer small { margin-lef
   .route-controls { min-width: 0; }
   .place-fields { grid-template-columns: 1fr; }
   .field-line { width: auto; height: 1px; margin: 0 16px; }
-  .swap-button { right: 15px; top: 46px; }
+  .swap-button { left: 50%; top: 50%; }
   .workspace { padding: 14px; }
   .campus-map, .naver-map { height: 410px; min-height: 410px; }
   .place-chips { grid-template-columns: 1fr 1fr; }

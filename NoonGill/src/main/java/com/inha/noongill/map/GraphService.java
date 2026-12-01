@@ -12,129 +12,35 @@ import static com.inha.noongill.map.MapDtos.*;
 @Service
 @RequiredArgsConstructor
 public class GraphService {
+    private static final double ELEVATOR_BOARDING_SECONDS = 30;
+    private static final double VERTICAL_DIRECTION_CHANGE_PENALTY = 180;
+
     private final RouteNodeRepository nodeRepository;
     private final RouteEdgeRepository edgeRepository;
     private final AtomicReference<Graph> graph = new AtomicReference<>(new Graph(Map.of(), Map.of(), Map.of()));
 
     public record Arc(RouteEdge edge, long from, long to) {}
     public record Graph(Map<Long, RouteNode> nodes, Map<Long, RouteEdge> edges, Map<Long, List<Arc>> adjacency) {}
-    private record QueueEntry(long nodeId, double cost) {}
-    private record Previous(long nodeId, long edgeId) {}
-    private record BuildingEndpoint(Set<Long> nodeIds, RoutePointResponse requestedPoint,
-                                    Integer requestedFloor) {}
-
+    private enum VerticalDirection { NONE, UP, DOWN }
+    private record RouteState(long nodeId, VerticalDirection lastVerticalDirection,
+                              boolean ridingElevator) {}
+    private record QueueEntry(RouteState state, double cost) {}
+    private record Previous(RouteState state, long edgeId, double boardingSeconds) {}
     @PostConstruct
     public void reload() {
         Map<Long, RouteNode> nodes = new HashMap<>();
-        nodeRepository.findAllActive().forEach(node -> nodes.put(node.getId(), node));
+        nodeRepository.findAllActive().stream().filter(node -> !node.isVirtualNode())
+                .forEach(node -> nodes.put(node.getId(), node));
         Map<Long, RouteEdge> edges = new HashMap<>();
         Map<Long, List<Arc>> adjacency = new HashMap<>();
         edgeRepository.findAllActive().forEach(edge -> {
-            addGraphEdge(edges, adjacency, edge);
+            if (nodes.containsKey(edge.getStartNode().getId()) && nodes.containsKey(edge.getEndNode().getId())) {
+                addGraphEdge(edges, adjacency, edge);
+            }
         });
-        addAutomaticBuildingEdges(nodes, edges, adjacency);
         graph.set(new Graph(Map.copyOf(nodes), Map.copyOf(edges),
                 adjacency.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
                         Map.Entry::getKey, entry -> List.copyOf(entry.getValue())))));
-    }
-
-    private void addAutomaticBuildingEdges(
-            Map<Long, RouteNode> nodes,
-            Map<Long, RouteEdge> edges,
-            Map<Long, List<Arc>> adjacency) {
-        List<RouteEdge> configuredConnections = edges.values().stream()
-                .filter(edge -> edge.getConnectionFloors() != null
-                        && !edge.getConnectionFloors().isBlank())
-                .toList();
-        Map<Long, List<RouteNode>> nodesByBuilding = new HashMap<>();
-        Map<Long, Map<Integer, RouteNode>> virtualNodesByBuilding = new HashMap<>();
-        nodes.values().stream()
-                .filter(node -> node.getBuilding() != null && node.getFloor() != null)
-                .forEach(node -> nodesByBuilding
-                        .computeIfAbsent(node.getBuilding().getId(), ignored -> new ArrayList<>())
-                        .add(node));
-
-        long syntheticEdgeId = -1;
-        for (List<RouteNode> buildingNodes : nodesByBuilding.values()) {
-            Map<Integer, RouteNode> virtualByFloor = new TreeMap<>();
-            buildingNodes.stream()
-                    .filter(RouteNode::isVirtualNode)
-                    .forEach(node -> virtualByFloor.put(node.getFloor(), node));
-            if (!buildingNodes.isEmpty()) {
-                virtualNodesByBuilding.put(
-                        buildingNodes.getFirst().getBuilding().getId(), virtualByFloor);
-            }
-
-            List<RouteNode> virtualFloors = new ArrayList<>(virtualByFloor.values());
-            for (int i = 1; i < virtualFloors.size(); i++) {
-                RouteNode lower = virtualFloors.get(i - 1);
-                RouteNode upper = virtualFloors.get(i);
-                int floorDifference = Math.max(1, floorDifference(lower.getFloor(), upper.getFloor()));
-                RouteEdge edge = automaticEdge(
-                        syntheticEdgeId--, lower, upper, RouteEdge.PathType.ELEVATOR,
-                        floorDifference * 4.0, floorDifference * 20.0);
-                addGraphEdge(edges, adjacency, edge);
-            }
-
-            for (RouteNode node : buildingNodes) {
-                if (node.isVirtualNode()) continue;
-                RouteNode floorNode = virtualByFloor.get(node.getFloor());
-                if (floorNode == null) continue;
-                RouteEdge edge = automaticEdge(
-                        syntheticEdgeId--, node, floorNode, RouteEdge.PathType.CORRIDOR, 1, 1);
-                addGraphEdge(edges, adjacency, edge);
-            }
-        }
-
-        for (RouteEdge configured : configuredConnections) {
-            RouteNode start = configured.getStartNode();
-            RouteNode end = configured.getEndNode();
-            if (start.getNodeType() != RouteNode.NodeType.CONNECTOR
-                    || end.getNodeType() != RouteNode.NodeType.CONNECTOR
-                    || start.getBuilding() == null || end.getBuilding() == null) {
-                continue;
-            }
-            Map<Integer, RouteNode> startFloors =
-                    virtualNodesByBuilding.getOrDefault(start.getBuilding().getId(), Map.of());
-            Map<Integer, RouteNode> endFloors =
-                    virtualNodesByBuilding.getOrDefault(end.getBuilding().getId(), Map.of());
-            for (Integer floor : parseConnectionFloors(configured.getConnectionFloors())) {
-                RouteNode floorStart = startFloors.get(floor);
-                RouteNode floorEnd = endFloors.get(floor);
-                if (floorStart == null || floorEnd == null) continue;
-                RouteEdge edge = automaticEdge(
-                        syntheticEdgeId--, floorStart, floorEnd,
-                        RouteEdge.PathType.BUILDING_CONNECTION,
-                        configured.getDistanceMeters(), configured.getDurationSeconds());
-                edge.setBidirectional(configured.isBidirectional());
-                edge.setWheelchairAccessible(configured.isWheelchairAccessible());
-                addGraphEdge(edges, adjacency, edge);
-            }
-        }
-    }
-
-    private List<Integer> parseConnectionFloors(String value) {
-        if (value == null || value.isBlank()) return List.of();
-        return Arrays.stream(value.split(","))
-                .map(String::trim)
-                .filter(part -> !part.isEmpty())
-                .map(Integer::parseInt)
-                .filter(floor -> floor != 0)
-                .distinct()
-                .sorted()
-                .toList();
-    }
-
-    private RouteEdge automaticEdge(
-            long id, RouteNode start, RouteNode end, RouteEdge.PathType pathType,
-            double distanceMeters, double durationSeconds) {
-        RouteEdge edge = new RouteEdge(
-                start, end, pathType, distanceMeters, durationSeconds,
-                true, 0, 0, true);
-        edge.setId(id);
-        edge.setBidirectional(true);
-        edge.setActive(true);
-        return edge;
     }
 
     private void addGraphEdge(
@@ -152,37 +58,61 @@ public class GraphService {
 
     public RouteResponse route(Set<Long> sources, Set<Long> destinations, RouteType type) {
         Graph snapshot = graph.get();
-        Map<Long, Double> distance = new HashMap<>();
-        Map<Long, Previous> previous = new HashMap<>();
+        Map<RouteState, Double> distance = new HashMap<>();
+        Map<RouteState, Previous> previous = new HashMap<>();
         PriorityQueue<QueueEntry> queue = new PriorityQueue<>(Comparator.comparingDouble(QueueEntry::cost));
-        sources.forEach(id -> { distance.put(id, 0d); queue.add(new QueueEntry(id, 0)); });
-        Long reached = null;
+        sources.forEach(id -> {
+            RouteState state = new RouteState(id, VerticalDirection.NONE, false);
+            distance.put(state, 0d);
+            queue.add(new QueueEntry(state, 0));
+        });
+        RouteState reached = null;
         while (!queue.isEmpty()) {
             QueueEntry current = queue.poll();
-            if (current.cost() > distance.getOrDefault(current.nodeId(), Double.POSITIVE_INFINITY)) continue;
-            if (destinations.contains(current.nodeId())) { reached = current.nodeId(); break; }
-            for (Arc arc : snapshot.adjacency().getOrDefault(current.nodeId(), List.of())) {
-                double candidate = current.cost() + weight(arc.edge(), type);
-                if (candidate < distance.getOrDefault(arc.to(), Double.POSITIVE_INFINITY)) {
-                    distance.put(arc.to(), candidate);
-                    previous.put(arc.to(), new Previous(arc.from(), arc.edge().getId()));
-                    queue.add(new QueueEntry(arc.to(), candidate));
+            RouteState currentState = current.state();
+            if (current.cost() > distance.getOrDefault(currentState, Double.POSITIVE_INFINITY)) continue;
+            if (destinations.contains(currentState.nodeId())) { reached = currentState; break; }
+            for (Arc arc : snapshot.adjacency().getOrDefault(currentState.nodeId(), List.of())) {
+                boolean elevator = arc.edge().getPathType() == RouteEdge.PathType.ELEVATOR;
+                VerticalDirection nextDirection = elevator
+                        ? verticalDirection(snapshot, arc.from(), arc.to())
+                        : currentState.lastVerticalDirection();
+                double boardingSeconds = elevator && !currentState.ridingElevator()
+                        ? ELEVATOR_BOARDING_SECONDS : 0;
+                double directionChangePenalty = elevator
+                        && nextDirection != VerticalDirection.NONE
+                        && currentState.lastVerticalDirection() != VerticalDirection.NONE
+                        && nextDirection != currentState.lastVerticalDirection()
+                        ? VERTICAL_DIRECTION_CHANGE_PENALTY : 0;
+                RouteState nextState = new RouteState(
+                        arc.to(),
+                        nextDirection == VerticalDirection.NONE
+                                ? currentState.lastVerticalDirection() : nextDirection,
+                        elevator);
+                double candidate = current.cost() + weight(arc.edge(), type)
+                        + boardingSeconds + directionChangePenalty;
+                if (candidate < distance.getOrDefault(nextState, Double.POSITIVE_INFINITY)) {
+                    distance.put(nextState, candidate);
+                    previous.put(nextState,
+                            new Previous(currentState, arc.edge().getId(), boardingSeconds));
+                    queue.add(new QueueEntry(nextState, candidate));
                 }
             }
         }
         if (reached == null) {
-            return virtualFloorRoute(snapshot, sources, destinations, type)
-                    .orElseThrow(() -> new IllegalStateException("선택한 조건으로 이동할 수 있는 경로가 없습니다."));
+            throw new IllegalStateException("선택한 조건으로 이동할 수 있는 경로가 없습니다.");
         }
 
         LinkedList<Long> nodeIds = new LinkedList<>();
         LinkedList<Long> edgeIds = new LinkedList<>();
-        for (long cursor = reached;;) {
-            nodeIds.addFirst(cursor);
+        LinkedList<Double> boardingSeconds = new LinkedList<>();
+        for (RouteState cursor = reached;;) {
+            nodeIds.addFirst(cursor.nodeId());
             Previous step = previous.get(cursor);
             if (step == null) break;
             edgeIds.addFirst(step.edgeId());
-            cursor = step.nodeId();
+            boardingSeconds.addFirst(step.boardingSeconds());
+            cursor = step.state();
         }
         List<RoutePointResponse> points = nodeIds.stream().map(id -> point(snapshot.nodes().get(id))).toList();
         List<RouteSegmentResponse> segments = new ArrayList<>();
@@ -190,67 +120,75 @@ public class GraphService {
         for (int i = 0; i < edgeIds.size(); i++) {
             RouteEdge edge = snapshot.edges().get(edgeIds.get(i));
             long from = nodeIds.get(i), to = nodeIds.get(i + 1);
+            double segmentSeconds = duration(edge) + boardingSeconds.get(i);
             totalDistance += edge.getDistanceMeters();
-            totalSeconds += duration(edge);
+            totalSeconds += segmentSeconds;
             if (edge.isIndoor()) indoorDistance += edge.getDistanceMeters();
             segments.add(new RouteSegmentResponse(edge.getId(), from, to,
                     instruction(edge, snapshot.nodes().get(from), snapshot.nodes().get(to)),
-                    edge.getDistanceMeters(), duration(edge),
+                    edge.getDistanceMeters(), segmentSeconds,
                     edge.getPathType(), edge.isIndoor()));
         }
         return new RouteResponse(type, totalDistance, totalSeconds,
                 totalDistance == 0 ? 0 : indoorDistance / totalDistance,
-                points, collapseElevatorSegments(snapshot, segments));
+                points, collapseElevatorSegments(
+                        snapshot, collapseWaypointSegments(snapshot, segments)));
+    }
+
+    private List<RouteSegmentResponse> collapseWaypointSegments(
+            Graph snapshot, List<RouteSegmentResponse> segments) {
+        List<RouteSegmentResponse> visible = new ArrayList<>();
+        RouteSegmentResponse pending = null;
+        for (RouteSegmentResponse segment : segments) {
+            RouteNode destination = snapshot.nodes().get(segment.toNodeId());
+            boolean destinationIsWaypoint = destination != null
+                    && destination.getNodeType() == RouteNode.NodeType.WAYPOINT;
+
+            if (pending == null) {
+                if (destinationIsWaypoint) pending = segment;
+                else visible.add(segment);
+                continue;
+            }
+
+            long originalFrom = pending.fromNodeId();
+            RouteNode source = snapshot.nodes().get(originalFrom);
+            RouteNode finalDestination = snapshot.nodes().get(segment.toNodeId());
+            RouteEdge finalEdge = snapshot.edges().get(segment.edgeId());
+            String mergedInstruction = finalEdge != null && source != null && finalDestination != null
+                    ? instruction(finalEdge, source, finalDestination)
+                    : segment.instruction();
+            RouteSegmentResponse merged = new RouteSegmentResponse(
+                    pending.edgeId(), originalFrom, segment.toNodeId(), mergedInstruction,
+                    pending.distanceMeters() + segment.distanceMeters(),
+                    pending.estimatedSeconds() + segment.estimatedSeconds(),
+                    segment.pathType(), pending.indoor() && segment.indoor());
+            if (destinationIsWaypoint) pending = merged;
+            else {
+                visible.add(merged);
+                pending = null;
+            }
+        }
+        return List.copyOf(visible);
+    }
+
+    private VerticalDirection verticalDirection(Graph snapshot, long fromNodeId, long toNodeId) {
+        RouteNode from = snapshot.nodes().get(fromNodeId);
+        RouteNode to = snapshot.nodes().get(toNodeId);
+        if (from == null || to == null || from.getFloor() == null || to.getFloor() == null) {
+            return VerticalDirection.NONE;
+        }
+        int comparison = Integer.compare(floorLevel(to.getFloor()), floorLevel(from.getFloor()));
+        if (comparison > 0) return VerticalDirection.UP;
+        if (comparison < 0) return VerticalDirection.DOWN;
+        return VerticalDirection.NONE;
     }
 
     public RouteResponse routeBetweenBuildingFloors(
             long startBuildingId, Integer startFloor,
             long destinationBuildingId, Integer destinationFloor,
             RouteType type) {
-        Graph snapshot = graph.get();
-        BuildingEndpoint start = buildingEndpoint(snapshot, startBuildingId, startFloor);
-        BuildingEndpoint destination = buildingEndpoint(snapshot, destinationBuildingId, destinationFloor);
-        RouteResponse base = route(start.nodeIds(), destination.nodeIds(), type);
-
-        List<RoutePointResponse> points = new ArrayList<>(base.points());
-        List<RouteSegmentResponse> segments = new ArrayList<>(base.segments());
-        double extraDistance = 0;
-        double extraSeconds = 0;
-
-        if (start.requestedPoint() != null && !points.isEmpty()
-                && !Objects.equals(start.requestedFloor(), points.getFirst().floor())) {
-            RoutePointResponse anchor = points.getFirst();
-            int floorDifference = floorDifference(start.requestedFloor(), anchor.floor());
-            double distance = Math.max(4, floorDifference * 4.0);
-            double seconds = Math.max(20, floorDifference * 20.0);
-            points.add(0, start.requestedPoint());
-            segments.add(0, virtualFloorSegment(
-                    start.requestedPoint(), anchor, distance, seconds, -1));
-            extraDistance += distance;
-            extraSeconds += seconds;
-        }
-        if (destination.requestedPoint() != null && !points.isEmpty()
-                && !Objects.equals(destination.requestedFloor(), points.getLast().floor())) {
-            RoutePointResponse anchor = points.getLast();
-            int floorDifference = floorDifference(destination.requestedFloor(), anchor.floor());
-            double distance = Math.max(4, floorDifference * 4.0);
-            double seconds = Math.max(20, floorDifference * 20.0);
-            points.add(destination.requestedPoint());
-            segments.add(virtualFloorSegment(
-                    anchor, destination.requestedPoint(), distance, seconds, -2));
-            extraDistance += distance;
-            extraSeconds += seconds;
-        }
-
-        double totalDistance = base.totalDistanceMeters() + extraDistance;
-        double indoorDistance = base.totalDistanceMeters() * base.indoorRatio() + extraDistance;
-        return new RouteResponse(
-                type,
-                totalDistance,
-                base.estimatedSeconds() + extraSeconds,
-                totalDistance == 0 ? 1.0 : indoorDistance / totalDistance,
-                List.copyOf(points),
-                collapseElevatorSegments(snapshot, segments));
+        return route(buildingNodes(startBuildingId, startFloor),
+                buildingNodes(destinationBuildingId, destinationFloor), type);
     }
 
     private List<RouteSegmentResponse> collapseElevatorSegments(
@@ -370,146 +308,8 @@ public class GraphService {
         return first.getBuilding().getId().equals(second.getBuilding().getId());
     }
 
-    private BuildingEndpoint buildingEndpoint(Graph snapshot, long buildingId, Integer floor) {
-        List<RouteNode> buildingNodes = snapshot.nodes().values().stream()
-                .filter(node -> node.getBuilding() != null
-                        && node.getBuilding().getId().equals(buildingId))
-                .toList();
-        if (buildingNodes.isEmpty()) {
-            throw new IllegalArgumentException("건물과 연결된 경로 노드가 없습니다.");
-        }
-        if (floor == null) {
-            return new BuildingEndpoint(buildingNodes(buildingId, null), null, null);
-        }
-
-        List<RouteNode> exactFloorNodes = buildingNodes.stream()
-                .filter(node -> floor.equals(node.getFloor()))
-                .toList();
-        Set<Long> connectedExactNodeIds = exactFloorNodes.stream()
-                .filter(node -> hasConnectedEdge(snapshot, node.getId()))
-                .map(RouteNode::getId)
-                .collect(java.util.stream.Collectors.toSet());
-        if (!connectedExactNodeIds.isEmpty()) {
-            return new BuildingEndpoint(Set.copyOf(connectedExactNodeIds), null, floor);
-        }
-
-        Set<Long> connectedBuildingNodeIds = buildingNodes.stream()
-                .filter(node -> hasConnectedEdge(snapshot, node.getId()))
-                .map(RouteNode::getId)
-                .collect(java.util.stream.Collectors.toSet());
-
-        RouteNode requestedFloorNode = exactFloorNodes.stream().findFirst().orElse(null);
-        if (connectedBuildingNodeIds.isEmpty() && requestedFloorNode != null) {
-            connectedBuildingNodeIds.add(requestedFloorNode.getId());
-        }
-        if (connectedBuildingNodeIds.isEmpty()) {
-            throw new IllegalArgumentException("건물과 연결된 경로 노드가 없습니다.");
-        }
-
-        RoutePointResponse requestedPoint;
-        if (requestedFloorNode != null) {
-            requestedPoint = point(requestedFloorNode);
-        } else {
-            RouteNode locationSource = buildingNodes.getFirst();
-            long virtualNodeId = -9_000_000_000_000L - buildingId * 10_000L - floor;
-            requestedPoint = new RoutePointResponse(
-                    virtualNodeId,
-                    locationSource.getBuilding().getName() + " " + floor + "층",
-                    locationSource.getLatitude(),
-                    locationSource.getLongitude(),
-                    floor,
-                    buildingId,
-                    RouteNode.NodeType.LOBBY,
-                    null,
-                    null);
-        }
-        return new BuildingEndpoint(
-                Set.copyOf(connectedBuildingNodeIds),
-                requestedPoint,
-                floor);
-    }
-
-    private int floorDifference(Integer requestedFloor, Integer anchorFloor) {
-        int requested = requestedFloor == null ? 1 : requestedFloor;
-        int anchor = anchorFloor == null ? 1 : anchorFloor;
-        return Math.abs(floorLevel(requested) - floorLevel(anchor));
-    }
-
     private int floorLevel(int floor) {
         return floor > 0 ? floor - 1 : floor;
-    }
-
-    private boolean hasConnectedEdge(Graph snapshot, long nodeId) {
-        if (!snapshot.adjacency().getOrDefault(nodeId, List.of()).isEmpty()) return true;
-        return snapshot.edges().values().stream().anyMatch(edge ->
-                edge.getStartNode().getId().equals(nodeId) || edge.getEndNode().getId().equals(nodeId));
-    }
-
-    private RouteSegmentResponse virtualFloorSegment(
-            RoutePointResponse source, RoutePointResponse destination,
-            double distance, double seconds, long edgeSuffix) {
-        long edgeId = -8_000_000_000_000L + edgeSuffix;
-        return new RouteSegmentResponse(
-                edgeId,
-                source.nodeId(),
-                destination.nodeId(),
-                source.name() + " → " + destination.name(),
-                distance,
-                seconds,
-                RouteEdge.PathType.ELEVATOR,
-                true);
-    }
-
-    private Optional<RouteResponse> virtualFloorRoute(
-            Graph snapshot, Set<Long> sources, Set<Long> destinations, RouteType type) {
-        RouteNode bestSource = null;
-        RouteNode bestDestination = null;
-        double bestHorizontalDistance = Double.POSITIVE_INFINITY;
-
-        for (Long sourceId : sources) {
-            RouteNode source = snapshot.nodes().get(sourceId);
-            if (source == null || source.getBuilding() == null || source.getFloor() == null) continue;
-            for (Long destinationId : destinations) {
-                RouteNode destination = snapshot.nodes().get(destinationId);
-                if (destination == null || destination.getBuilding() == null || destination.getFloor() == null) continue;
-                boolean sameBuilding = source.getBuilding().getId().equals(destination.getBuilding().getId());
-                boolean differentFloor = !source.getFloor().equals(destination.getFloor());
-                if (!sameBuilding || !differentFloor) continue;
-
-                double horizontalDistance = haversine(
-                        source.getLatitude(), source.getLongitude(),
-                        destination.getLatitude(), destination.getLongitude());
-                if (horizontalDistance < bestHorizontalDistance) {
-                    bestHorizontalDistance = horizontalDistance;
-                    bestSource = source;
-                    bestDestination = destination;
-                }
-            }
-        }
-
-        if (bestSource == null || bestDestination == null) return Optional.empty();
-
-        int floorDifference = floorDifference(bestSource.getFloor(), bestDestination.getFloor());
-        double distanceMeters = bestHorizontalDistance + floorDifference * 4.0;
-        double estimatedSeconds = Math.max(20, floorDifference * 20.0);
-        long virtualEdgeId = -1_000_000_000L - bestSource.getId() * 100_000L - bestDestination.getId();
-        String instruction = bestSource.getName() + " → " + bestDestination.getName();
-
-        return Optional.of(new RouteResponse(
-                type,
-                distanceMeters,
-                estimatedSeconds,
-                1.0,
-                List.of(point(bestSource), point(bestDestination)),
-                List.of(new RouteSegmentResponse(
-                        virtualEdgeId,
-                        bestSource.getId(),
-                        bestDestination.getId(),
-                        instruction,
-                        distanceMeters,
-                        estimatedSeconds,
-                        RouteEdge.PathType.ELEVATOR,
-                        true))));
     }
 
     public Set<Long> nearest(double latitude, double longitude, Integer floor) {
@@ -550,7 +350,13 @@ public class GraphService {
         return duration;
     }
     private double duration(RouteEdge edge) {
-        return edge.getDurationSeconds() > 0 ? edge.getDurationSeconds() : edge.getDistanceMeters() / 1.3;
+        if (edge.getPathType() == RouteEdge.PathType.ELEVATOR
+                || edge.getPathType() == RouteEdge.PathType.STAIRS) {
+            return edge.getDurationSeconds() > 0
+                    ? edge.getDurationSeconds()
+                    : edge.getDistanceMeters() * 1.5;
+        }
+        return edge.getDistanceMeters() * 1.5;
     }
     private RoutePointResponse point(RouteNode node) {
         return new RoutePointResponse(node.getId(), node.getName(), node.getLatitude(), node.getLongitude(),

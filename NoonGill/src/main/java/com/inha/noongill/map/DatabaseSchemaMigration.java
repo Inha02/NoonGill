@@ -40,7 +40,7 @@ public class DatabaseSchemaMigration implements CommandLineRunner {
                 ADD CONSTRAINT route_nodes_node_type_check
                 CHECK (node_type IN (
                     'OUTDOOR', 'ENTRANCE', 'DOOR', 'LOBBY',
-                    'CORRIDOR', 'STAIRS', 'ELEVATOR', 'CONNECTOR'
+                    'CORRIDOR', 'STAIRS', 'ELEVATOR', 'CONNECTOR', 'WAYPOINT'
                 ))
                 """);
     }

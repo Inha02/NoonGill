@@ -18,7 +18,6 @@ public class AdminMapService {
     @Transactional
     public void publish(MapChangesRequest request) {
         Map<Long, Building> resolvedBuildings = new HashMap<>();
-        Set<Building> savedBuildings = new HashSet<>();
         if (request.buildings() != null) {
             for (BuildingChange change : request.buildings()) {
                 Building building = change.id() != null && change.id() > 0
@@ -27,15 +26,13 @@ public class AdminMapService {
                 building.setDetail(change.detail());
                 building.setLatitude(change.latitude());
                 building.setLongitude(change.longitude());
-                building.setFloorCount(Math.max(1, change.floorCount()));
+                building.setFloorCount(Math.max(0, change.floorCount()));
                 building.setBasementFloorCount(Math.max(0, change.basementFloorCount()));
                 buildingRepository.save(building);
-                savedBuildings.add(building);
                 if (change.id() != null) resolvedBuildings.put(change.id(), building);
                 resolvedBuildings.put(building.getId(), building);
             }
         }
-        savedBuildings.forEach(this::syncVirtualFloorNodes);
         nodeRepository.flush();
         if (request.deletedEdgeIds() != null) {
             request.deletedEdgeIds().forEach(id -> edgeRepository.findById(id).ifPresent(edge -> edge.setActive(false)));

@@ -39,7 +39,7 @@ public final class MapDtos {
                              Integer floor, @NotNull RouteNode.NodeType nodeType, Long buildingId,
                              Double indoorX, Double indoorY, boolean virtualNode) {}
     public record BuildingChange(Long id, @NotBlank String name, String detail,
-                                 double latitude, double longitude, @Min(1) int floorCount,
+                                 double latitude, double longitude, @Min(0) int floorCount,
                                  @PositiveOrZero int basementFloorCount) {}
     public record EdgeChange(Long id, @NotNull Long startNodeId, @NotNull Long endNodeId,
                              @NotNull RouteEdge.PathType pathType, @PositiveOrZero double distanceMeters,

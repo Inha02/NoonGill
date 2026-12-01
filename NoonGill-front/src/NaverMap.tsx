@@ -127,7 +127,7 @@ function NaverMap({
         title: `${place.name} · ${place.detail}`,
         icon: {
           ...markerIcon(place, place.id === start.id || place.id === end.id),
-          anchor: compactMarkers ? { x: 11, y: 29 } : { x: 15, y: 36 },
+          anchor: compactMarkers ? { x: 9, y: 21 } : { x: 12, y: 29 },
         },
       })
       overlays.push(marker)
@@ -151,7 +151,7 @@ function NaverMap({
         title: `${building.name} · ${building.detail}`,
         icon: {
           content: `<div class="building-marker${selected ? ' selected' : ''}"><span>건</span><b>${escapeHtml(building.name)}</b></div>`,
-          anchor: compactMarkers ? { x: 11, y: 29 } : { x: 15, y: 36 },
+          anchor: compactMarkers ? { x: 9, y: 17 } : { x: 12, y: 24 },
         },
       })
       overlays.push(marker)

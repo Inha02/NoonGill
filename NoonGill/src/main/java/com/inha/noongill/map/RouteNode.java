@@ -7,7 +7,7 @@ import lombok.*;
 @Table(name = "route_nodes")
 @Getter @Setter @NoArgsConstructor
 public class RouteNode {
-    public enum NodeType { OUTDOOR, ENTRANCE, DOOR, LOBBY, CORRIDOR, STAIRS, ELEVATOR, CONNECTOR }
+    public enum NodeType { OUTDOOR, ENTRANCE, DOOR, LOBBY, CORRIDOR, STAIRS, ELEVATOR, CONNECTOR, WAYPOINT }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
