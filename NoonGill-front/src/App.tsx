@@ -3,7 +3,7 @@ import './App.css'
 import NaverMap from './NaverMap'
 import AdminMapEditor from './AdminMapEditor'
 import { getBuildings, type Building } from './api/buildingApi'
-import { searchRoutes, type RouteResult } from './api/routeApi'
+import { saveRouteRecommendation, searchRoutes, type RouteResult } from './api/routeApi'
 
 const quickPlaceNames = ['1캠퍼스 정문', '2캠퍼스 정문', '중앙도서관', '명신관']
 
@@ -51,11 +51,24 @@ function instructionContent(instruction: string, pathType: string) {
 }
 
 export default function App() {
-  if (window.location.pathname === '/admin/map-editor') return <AdminMapEditor />
+  if (window.location.pathname === '/admin/map-editor') return <EditorPage />
   return <RoutePage />
 }
 
-function RoutePage() {
+function EditorPage() {
+  const [preview, setPreview] = useState(false)
+  const [hasOpenedPreview, setHasOpenedPreview] = useState(false)
+  return <>
+    <nav className="admin-route-tabs" aria-label="편집 화면">
+      <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>지도 편집</button>
+      <button type="button" aria-pressed={preview} onClick={() => { setHasOpenedPreview(true); setPreview(true) }}>경로 검토</button>
+    </nav>
+    <div hidden={preview}><AdminMapEditor /></div>
+    <div hidden={!preview}>{hasOpenedPreview && <RoutePage preview />}</div>
+  </>
+}
+
+function RoutePage({ preview = false }: { preview?: boolean }) {
   const [places, setPlaces] = useState<Building[]>([])
   const [start, setStart] = useState<number>()
   const [startFloor, setStartFloor] = useState(1)
@@ -68,6 +81,8 @@ function RoutePage() {
   const route = routes[selectedRoute]
   const hasDefaultRoute = routes[0]?.routeType === 'DEFAULT'
   const [error, setError] = useState('')
+  const [savingRecommendation, setSavingRecommendation] = useState(false)
+  const [recommendationMessage, setRecommendationMessage] = useState('')
   const [showAllPins, setShowAllPins] = useState(true)
   const mapPlaces = useMemo(() => {
     if (showAllPins || !searched) return places
@@ -113,14 +128,35 @@ function RoutePage() {
     setShowAllPins(false)
     const id = ++requestId.current
     setError('')
+    setRecommendationMessage('')
     setRoutes([])
     setSelectedRoute(0)
     try {
       const results = await searchRoutes(startPlace.id, startFloor, endPlace.id, endFloor,
-        ['FASTEST', 'RAIN_FREE'], true)
+        ['FASTEST', 'RAIN_FREE'], true, preview)
       if (id === requestId.current) setRoutes(results)
     } catch {
       if (id === requestId.current) setError('이 조건으로 이동 가능한 경로가 없습니다.')
+    }
+  }
+  const toggleRecommendation = async () => {
+    if (!searched || !route?.recommendationId || savingRecommendation) return
+    const id = requestId.current
+    const { recommendationId } = route
+    const recommended = !route.recommended
+    setSavingRecommendation(true)
+    setRecommendationMessage('')
+    try {
+      await saveRouteRecommendation(searched.start.id, searched.startFloor, searched.end.id, searched.endFloor,
+        recommendationId, recommended)
+      if (id === requestId.current) {
+        setRoutes(current => current.map(item => item.recommendationId === recommendationId ? { ...item, recommended } : item))
+        setRecommendationMessage(recommended ? '홈 추천 경로에 추가했습니다.' : '홈 추천 경로에서 제거했습니다.')
+      }
+    } catch {
+      if (id === requestId.current) setRecommendationMessage('추천을 저장하지 못했습니다. 다시 검색해 주세요.')
+    } finally {
+      setSavingRecommendation(false)
     }
   }
   if (!startPlace || !endPlace) return <div className="loading-state">{error || '캠퍼스 데이터를 불러오는 중입니다…'}</div>
@@ -157,9 +193,14 @@ function RoutePage() {
               {option.routeType === 'DEFAULT' ? '기본 경로'
                 : option.routeType === 'RAIN_FREE' ? '실내 우선'
                 : index === (hasDefaultRoute ? 1 : 0) ? '빠른 경로'
-                : `대체 경로 ${index - (hasDefaultRoute ? 2 : 1)}`}
+                : `${preview ? '대체 경로' : '추천 경로'} ${index - (hasDefaultRoute ? 2 : 1)}${preview && option.recommended ? ' ★' : ''}`}
             </option>)}
           </select>
+            {preview && route.recommendationId && <button type="button" className="route-recommendation"
+              aria-pressed={Boolean(route.recommended)} disabled={savingRecommendation}
+              onClick={() => void toggleRecommendation()}>
+              {route.recommended ? '★ 추천 해제' : '☆ 홈에 추천'}
+            </button>}
             <div className="route-summary">
               <strong>약 {Math.max(1, Math.ceil(route.estimatedSeconds / 60))}분</strong>
               <span>{Math.round(route.totalDistanceMeters)}m</span>
@@ -168,6 +209,7 @@ function RoutePage() {
           </div>}
         </div></div>
           {error && <p className="route-error">{error}</p>}
+          {recommendationMessage && <p className="field-help" role="status">{recommendationMessage}</p>}
           {route && searched && <>
             <ol className="segment-list">{route.segments.map((s,i)=><li className={`${isLandmarkInstruction(s.instruction) ? 'landmark-step' : ''} ${s.pathType === 'ELEVATOR' || s.pathType === 'STAIRS' ? 'vertical-step' : ''}`} key={`${s.edgeId}-${i}`}><i>{i+1}</i><div className="segment-content"><strong>{instructionContent(s.instruction, s.pathType)}</strong></div></li>)}</ol>
             <p className="arrival-message">{searched.end.name} {floorLabel(searched.endFloor)}에 도착했습니다.</p></>}

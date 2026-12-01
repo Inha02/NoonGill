@@ -33,7 +33,12 @@ public final class MapDtos {
                                        RouteEdge.PathType pathType, boolean indoor) {}
     public record RouteResponse(RouteType routeType, double totalDistanceMeters, double estimatedSeconds,
                                 double indoorRatio, List<RoutePointResponse> points,
-                                List<RouteSegmentResponse> segments) {}
+                                List<RouteSegmentResponse> segments, String recommendationId, boolean recommended) {
+        public RouteResponse(RouteType routeType, double totalDistanceMeters, double estimatedSeconds,
+                             double indoorRatio, List<RoutePointResponse> points, List<RouteSegmentResponse> segments) {
+            this(routeType, totalDistanceMeters, estimatedSeconds, indoorRatio, points, segments, null, false);
+        }
+    }
 
     public record NodeChange(Long id, @NotBlank String name, double latitude, double longitude,
                              Integer floor, @NotNull RouteNode.NodeType nodeType, Long buildingId,

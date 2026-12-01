@@ -13,6 +13,7 @@ import static com.inha.noongill.map.MapDtos.*;
 @Service
 @RequiredArgsConstructor
 public class GraphService {
+    static final int ALTERNATIVE_LIMIT = 10;
     private static final double ELEVATOR_BOARDING_SECONDS = 30;
     private static final double STAIR_ROUTE_PENALTY_SECONDS = 45;
     private static final double MAX_VERTICAL_TRANSFER_METERS = 3;
@@ -283,6 +284,11 @@ public class GraphService {
 
     public List<RouteResponse> rankedRoutes(Set<Long> sources, Set<Long> destinations,
                                             Long destinationBuildingId, Integer destinationFloor) {
+        return rankedRoutes(sources, destinations, destinationBuildingId, destinationFloor, 3);
+    }
+
+    public List<RouteResponse> rankedRoutes(Set<Long> sources, Set<Long> destinations,
+                                            Long destinationBuildingId, Integer destinationFloor, int alternativeLimit) {
         Graph snapshot = graph.get();
         RouteResponse fastest = route(snapshot, sources, destinations, RouteType.FASTEST);
         RouteResponse indoor = route(snapshot, sources, destinations, RouteType.RAIN_FREE);
@@ -302,17 +308,18 @@ public class GraphService {
         }
         results.add(fastest);
         results.add(indoor);
+        if (alternativeLimit == 0) return results;
         Set<List<Long>> shown = new HashSet<>();
         results.forEach(result -> shown.add(routeNodes(result)));
         List<DistancePath> alternatives = new ArrayList<>();
         if (needsTransfer) {
-            alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> true));
+            alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> true, alternativeLimit));
         } else {
-            alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> verticalMode(arc) != 2));
-            alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> verticalMode(arc) != 1));
+            alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> verticalMode(arc) != 2, alternativeLimit));
+            alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> verticalMode(arc) != 1, alternativeLimit));
         }
         alternatives.stream().sorted(Comparator.comparingDouble(DistancePath::meters))
-                .filter(path -> shown.add(path.nodes())).limit(3)
+                .filter(path -> shown.add(path.nodes())).limit(alternativeLimit)
                 .map(path -> describeRoute(snapshot, RouteType.FASTEST, path.nodes(),
                         path.arcs().stream().map(arc -> arc.edge().getId()).toList()))
                 .forEach(results::add);
@@ -333,7 +340,7 @@ public class GraphService {
     }
 
     private List<DistancePath> distanceAlternatives(Graph snapshot, Set<Long> sources, Set<Long> destinations,
-                                                    Set<List<Long>> existing, Predicate<Arc> canTraverse) {
+                                                    Set<List<Long>> existing, Predicate<Arc> canTraverse, int limit) {
         Set<List<Long>> shown = new HashSet<>(existing);
         List<DistancePath> results = new ArrayList<>();
         List<DistancePath> explored = new ArrayList<>();
@@ -341,12 +348,12 @@ public class GraphService {
         Set<List<Arc>> queued = new HashSet<>();
         DistancePath next = shortestDistance(snapshot, sources, destinations, Set.of(), Set.of(), canTraverse);
         // Yen's algorithm keeps candidates from earlier deviations and emits paths by distance.
-        while (next != null && results.size() < 3) {
+        while (next != null && results.size() < limit) {
             explored.add(next);
             if (shown.add(next.nodes())) {
                 results.add(next);
             }
-            if (results.size() == 3) break;
+            if (results.size() == limit) break;
             Set<Long> unusedSources = new HashSet<>(sources);
             explored.forEach(path -> unusedSources.remove(path.nodes().getFirst()));
             queuePath(shortestDistance(snapshot, unusedSources, destinations, Set.of(), Set.of(), canTraverse), candidates, queued);

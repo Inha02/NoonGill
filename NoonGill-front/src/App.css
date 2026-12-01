@@ -148,6 +148,9 @@ button { cursor: pointer; }
 .result-header h2 span { color: #a4aaba; font-weight: 400; }
 .result-badge { padding: 5px 8px; border-radius: 5px; color: var(--blue); background: var(--pale-blue); font-size: 10px; font-weight: 800; }
 .route-option-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
+.admin-route-tabs { display: flex; gap: 6px; padding: 8px 24px; background: white; border-bottom: 1px solid var(--line); }
+.admin-route-tabs button, .route-recommendation { border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; background: white; color: var(--navy); font-size: 12px; }
+.admin-route-tabs button[aria-pressed="true"], .route-recommendation[aria-pressed="true"] { background: var(--pale-blue); border-color: var(--blue); }
 .route-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .route-summary strong { color: var(--navy); font-size: 12px; }
 .route-summary span { color: #828ba1; font-size: 11px; }

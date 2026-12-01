@@ -12,6 +12,14 @@ export type RouteSegment = {
 export type RouteResult = {
   routeType: RouteType | 'DEFAULT'; totalDistanceMeters: number; estimatedSeconds: number
   indoorRatio: number; points: RoutePoint[]; segments: RouteSegment[]
+  recommendationId?: string | null; recommended?: boolean
+}
+
+function buildingPair(startBuildingId: number, startFloor: number, destinationBuildingId: number, destinationFloor: number) {
+  return {
+    start: { type: 'BUILDING', buildingId: startBuildingId, floor: startFloor },
+    destination: { type: 'BUILDING', buildingId: destinationBuildingId, floor: destinationFloor },
+  }
 }
 
 export async function searchRoutes(
@@ -21,10 +29,21 @@ export async function searchRoutes(
   destinationFloor: number,
   routeTypes: RouteType[],
   ranked = false,
+  preview = false,
 ) {
-  return (await axios.post<RouteResult[]>('/api/routes/search', {
-    start: { type: 'BUILDING', buildingId: startBuildingId, floor: startFloor },
-    destination: { type: 'BUILDING', buildingId: destinationBuildingId, floor: destinationFloor },
+  return (await axios.post<RouteResult[]>(preview ? '/api/admin/routes/search' : '/api/routes/search', {
+    ...buildingPair(startBuildingId, startFloor, destinationBuildingId, destinationFloor),
     routeTypes,
   }, { params: { ranked } })).data
+}
+
+export async function saveRouteRecommendation(
+  startBuildingId: number, startFloor: number, destinationBuildingId: number, destinationFloor: number,
+  recommendationId: string, recommended: boolean,
+) {
+  await axios.put('/api/admin/routes/recommendation', {
+    search: { ...buildingPair(startBuildingId, startFloor, destinationBuildingId, destinationFloor), routeTypes: ['FASTEST', 'RAIN_FREE'] },
+    recommendationId,
+    recommended,
+  })
 }
