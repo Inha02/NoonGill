@@ -6,7 +6,7 @@ import {
 
 type Mode = 'SELECT' | 'ADD_BUILDING' | 'ADD_NODE' | 'ADD_EDGE' | 'DELETE'
 const modeLabels: Record<Mode, string> = {
-  SELECT: '선택', ADD_BUILDING: '건물 추가', ADD_NODE: '구역·지점 추가',
+  SELECT: '선택·수정', ADD_BUILDING: '건물 추가', ADD_NODE: '구역·지점 추가',
   ADD_EDGE: '연결하기', DELETE: '지점 삭제',
 }
 type FloorFilter = { building: string; floor: string }
@@ -47,6 +47,7 @@ export default function AdminMapEditor() {
   const [mode, setMode] = useState<Mode>('SELECT')
   const [selected, setSelected] = useState<number[]>([])
   const selectedRef = useRef<number[]>([])
+  const nodePropertiesRef = useRef<HTMLDivElement>(null)
   const [selectedBuildingId, setSelectedBuildingId] = useState<number>()
   const [selectedEdgeId, setSelectedEdgeId] = useState<number>()
   const [view, setView] = useState<FloorFilter>(allFloors)
@@ -228,6 +229,12 @@ export default function AdminMapEditor() {
   }, [])
 
   const selectedNode = data.nodes.find(node => node.id === selected[0])
+  const selectedNodeId = selectedNode?.id
+  useEffect(() => {
+    if (mode === 'SELECT' && selectedNodeId != null) {
+      nodePropertiesRef.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [mode, selectedNodeId])
   const verticalBuilding = data.buildings.find(building => building.id === selectedNode?.buildingId)
   const verticalFloors = verticalBuilding ? [
     ...Array.from({ length: verticalBuilding.basementFloorCount ?? 0 }, (_, i) => i - verticalBuilding.basementFloorCount),
@@ -404,7 +411,9 @@ export default function AdminMapEditor() {
           <label>지하 층수<input type="number" min="0" value={selectedBuilding.basementFloorCount ?? 0}
             onChange={e => updateBuilding({ basementFloorCount: Math.max(0, Number(e.target.value) || 0) })}/></label>
           <small>{selectedBuilding.latitude.toFixed(7)}, {selectedBuilding.longitude.toFixed(7)}</small>
-        </div> : selectedNode && mode !== 'ADD_EDGE' ? <div className="property-form">
+        </div> : selectedNode && mode !== 'ADD_EDGE' ? <div className="property-form" ref={nodePropertiesRef}>
+          <h3>노드 정보</h3>
+          <small>{describeNode(selectedNode)} · ID {selectedNode.id > 0 ? selectedNode.id : '저장 전'}</small>
           <label>이름<input value={selectedNode.name} onChange={e => updateNode({ name: e.target.value })}/></label>
           <label>유형<select value={selectedNode.nodeType} onChange={e => updateNode({ nodeType: e.target.value })}>
             {[
@@ -441,7 +450,7 @@ export default function AdminMapEditor() {
               : '이동 범위를 설정하려면 건물을 지정하고 건물의 층수를 등록하세요.'}</p>
           </>}
           <small>{selectedNode.latitude.toFixed(7)}, {selectedNode.longitude.toFixed(7)}</small>
-        </div> : null}
+        </div> : mode === 'SELECT' ? <p className="field-help">지도에서 노드 핀을 누르거나 아래 지점 목록에서 선택하세요.</p> : null}
         <h3>표시 중인 지점 {visibleNodes.length}개</h3>
         <div className="admin-node-list">{visibleNodes.map(node =>
           <button type="button" aria-pressed={selected.includes(node.id)} key={node.id}

@@ -71,9 +71,9 @@ function markerIcon(place: MapPlace, selected: boolean) {
 
   return {
     content: `
-      <div class="naver-marker">
+      <div class="naver-marker${selected ? ' selected' : ''}">
         <span style="background:${color}">${selected ? '●' : place.id}</span>
-        <b>${place.name}</b>
+        <b>${escapeHtml(place.name)}</b>
       </div>
     `,
     anchor: { x: 15, y: 36 },
@@ -143,15 +143,17 @@ function NaverMap({
 
     places.forEach((place) => {
       const position = new maps.LatLng(place.latitude, place.longitude)
+      const selected = place.id === start?.id || place.id === end?.id
       bounds.extend(position)
       const marker = new maps.Marker({
         position,
         map,
-        zIndex: 30,
+        zIndex: selected ? 50 : 30,
+        clickable: Boolean(onPlaceClick),
         draggable: Boolean(onPlaceMove),
         title: `${place.name} · ${place.detail}`,
         icon: {
-          ...markerIcon(place, place.id === start?.id || place.id === end?.id),
+          ...markerIcon(place, selected),
           anchor: compactMarkers ? { x: 9, y: 21 } : { x: 12, y: 29 },
         },
       })

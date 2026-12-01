@@ -112,6 +112,7 @@ button { cursor: pointer; }
   width: 17px; height: 17px; border-width: 1.5px; border-radius: 5px 5px 5px 2px; font-size: 6px;
 }
 .admin-map .naver-marker b { top: 22px; padding: 2px 5px; font-size: 9px; }
+.admin-map .naver-marker.selected b { color: white; background: var(--navy); }
 .admin-map .building-marker b { top: 20px; padding: 2px 5px; font-size: 9px; }
 .map-grid { position: absolute; inset: 0; opacity: .32; background-image: linear-gradient(#cfd5cd 1px, transparent 1px), linear-gradient(90deg,#cfd5cd 1px,transparent 1px); background-size: 34px 34px; transform: rotate(-8deg) scale(1.15); }
 .road { position: absolute; height: 35px; border: 8px solid white; border-left: 0; border-right: 0; background: #d9ddd5; transform-origin: left center; }
