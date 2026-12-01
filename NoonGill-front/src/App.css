@@ -144,10 +144,19 @@ button { cursor: pointer; }
 }
 .result-header h2 span { color: #a4aaba; font-weight: 400; }
 .result-badge { padding: 5px 8px; border-radius: 5px; color: var(--blue); background: var(--pale-blue); font-size: 10px; font-weight: 800; }
-.route-summary { margin: 22px 0 20px; padding: 17px; display: flex; align-items: baseline; gap: 12px; border-radius: 12px; background: #f7f8fb; }
-.route-summary strong { color: var(--navy); font-size: 27px; letter-spacing: -.05em; }
+.route-option-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.route-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.route-summary strong { color: var(--navy); font-size: 12px; }
 .route-summary span { color: #828ba1; font-size: 11px; }
-.route-option-select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--navy); background: var(--pale-blue); font-size: 12px; font-weight: 700; cursor: pointer; }
+.route-option-select {
+  appearance: none; max-width: 100%; padding: 5px 27px 5px 8px;
+  border: 1px solid var(--line); border-radius: 6px; color: var(--navy);
+  background-color: var(--pale-blue);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 12px center, right 8px center; background-size: 4px 4px; background-repeat: no-repeat;
+  font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.result-header:has(.route-option-row) { margin-bottom: 16px; }
 .segment-list { margin: 0; padding: 0; list-style: none; }
 .segment-list li { min-height: 58px; display: flex; gap: 12px; position: relative; }
 .segment-list li:last-child { min-height: 0; }

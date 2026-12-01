@@ -144,7 +144,7 @@ function RoutePage() {
           start={startPlace} end={endPlace} routePoints={route?.points}/>
           <div className="map-legend"><span><i className="indoor"/> 선택한 경로</span></div></div></div>
         <aside className="result-card"><div className="result-header"><div>
-          {route && <select className="route-option-select" aria-label="추천 경로" value={selectedRoute}
+          {route && <div className="route-option-row"><select className="route-option-select" aria-label="추천 경로" value={selectedRoute}
             onChange={event => setSelectedRoute(Number(event.target.value))}>
             {routes.map((option, index) => <option value={index} key={index}>
               {option.routeType === 'DEFAULT' ? '기본 경로'
@@ -152,15 +152,17 @@ function RoutePage() {
                 : index === (hasDefaultRoute ? 1 : 0) ? '빠른 경로'
                 : `대체 경로 ${index - (hasDefaultRoute ? 2 : 1)}`}
             </option>)}
-          </select>}
+          </select>
+            <div className="route-summary">
+              <strong>약 {Math.max(1, Math.ceil(route.estimatedSeconds / 60))}분</strong>
+              <span>{Math.round(route.totalDistanceMeters)}m</span>
+              <span>실내 {Math.round(route.indoorRatio * 100)}%</span>
+            </div>
+          </div>}
           <h2>{startPlace.name} {floorLabel(startFloor)} <span>→</span> {endPlace.name} {floorLabel(endFloor)}</h2>
         </div></div>
           {error && <p className="route-error">{error}</p>}
-          {route && <><div className="route-summary">
-            <strong>약 {Math.max(1, Math.ceil(route.estimatedSeconds / 60))}분</strong>
-            <span>{Math.round(route.totalDistanceMeters)}m</span>
-            <span>실내 {Math.round(route.indoorRatio * 100)}%</span>
-          </div>
+          {route && <>
             {!hasDefaultRoute && <p className="field-help">도착 건물의 1층 입구를 거치는 기본 경로를 찾을 수 없습니다.</p>}
             <ol className="segment-list">{route.segments.map((s,i)=><li className={`${isLandmarkInstruction(s.instruction) ? 'landmark-step' : ''} ${s.pathType === 'ELEVATOR' || s.pathType === 'STAIRS' ? 'vertical-step' : ''}`} key={`${s.edgeId}-${i}`}><i>{i+1}</i><div className="segment-content"><strong>{instructionContent(s.instruction, s.pathType)}</strong></div></li>)}</ol>
             <p className="arrival-message">{endPlace.name} {floorLabel(endFloor)}에 도착했습니다.</p></>}
