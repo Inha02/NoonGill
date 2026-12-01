@@ -258,7 +258,7 @@ export default function AdminMapEditor() {
       <section className="admin-map"><NaverMap places={mapPlaces} start={fallback} end={fallback}
         buildingPlaces={buildingPlaces} selectedBuildingId={selectedBuildingId}
         graphNodes={visibleNodes} graphEdges={visibleEdges}
-        compactMarkers
+        compactMarkers preserveViewport
         onMapClick={addNode} onPlaceClick={selectNode}
         onPlaceMove={mode === 'ADD_EDGE' ? undefined : moveNode}
         onBuildingClick={selectBuilding} /></section>

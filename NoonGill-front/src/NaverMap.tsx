@@ -10,6 +10,7 @@ export type MapPlace = {
 
 type MapInstance = {
   fitBounds: (bounds: unknown, options?: Record<string, number>) => void
+  destroy: () => void
 }
 
 type MapConstructor = new (
@@ -51,6 +52,7 @@ type NaverMapProps = {
   graphNodes?: Array<{ id: number; name: string; latitude: number; longitude: number }>
   graphEdges?: Array<{ startNodeId: number; endNodeId: number; indoor: boolean }>
   compactMarkers?: boolean
+  preserveViewport?: boolean
   onMapClick?: (latitude: number, longitude: number) => void
   onPlaceClick?: (id: number) => void
   onPlaceMove?: (id: number, latitude: number, longitude: number) => void
@@ -87,9 +89,11 @@ function NaverMap({
   buildingPlaces = EMPTY_BUILDING_PLACES, selectedBuildingId,
   graphNodes = EMPTY_GRAPH_NODES, graphEdges = EMPTY_GRAPH_EDGES,
   compactMarkers = false,
+  preserveViewport = false,
   onMapClick, onPlaceClick, onPlaceMove, onBuildingClick,
 }: NaverMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<MapInstance | null>(null)
   const [loadError, setLoadError] = useState(false)
 
   useEffect(() => {
@@ -112,8 +116,19 @@ function NaverMap({
       scaleControl: true,
       logoControlOptions: { position: 2 },
     })
+    mapRef.current = map
+    return () => {
+      mapRef.current = null
+      map.destroy()
+    }
+  }, [])
 
+  useEffect(() => {
+    const map = mapRef.current
+    const maps = window.naver?.maps
+    if (!map || !maps) return
     const overlays: Array<{ setMap: (map: null) => void }> = []
+    const listeners: unknown[] = []
     const bounds = new maps.LatLngBounds()
 
     places.forEach((place) => {
@@ -132,11 +147,11 @@ function NaverMap({
       })
       overlays.push(marker)
       if (onPlaceClick) {
-        maps.Event.addListener(marker, 'click', () => onPlaceClick(place.id))
+        listeners.push(maps.Event.addListener(marker, 'click', () => onPlaceClick(place.id)))
       }
       if (onPlaceMove) {
-        maps.Event.addListener(marker, 'dragend', event =>
-          onPlaceMove(place.id, event.coord.y, event.coord.x))
+        listeners.push(maps.Event.addListener(marker, 'dragend', event =>
+          onPlaceMove(place.id, event.coord.y, event.coord.x)))
       }
     })
 
@@ -156,7 +171,7 @@ function NaverMap({
       })
       overlays.push(marker)
       if (onBuildingClick) {
-        maps.Event.addListener(marker, 'click', () => onBuildingClick(building.id))
+        listeners.push(maps.Event.addListener(marker, 'click', () => onBuildingClick(building.id)))
       }
     })
 
@@ -202,19 +217,18 @@ function NaverMap({
       strokeLineJoin: 'round',
     }))
 
-    map.fitBounds(bounds, { top: 70, right: 70, bottom: 70, left: 70 })
-    const mapListener = onMapClick
-      ? maps.Event.addListener(map, 'click', (event) => onMapClick(event.coord.y, event.coord.x))
-      : null
+    if (!preserveViewport) map.fitBounds(bounds, { top: 70, right: 70, bottom: 70, left: 70 })
+    if (onMapClick) {
+      listeners.push(maps.Event.addListener(map, 'click', event => onMapClick(event.coord.y, event.coord.x)))
+    }
 
     return () => {
-      if (mapListener) maps.Event.removeListener(mapListener)
+      listeners.forEach(listener => maps.Event.removeListener(listener))
       overlays.forEach((overlay) => overlay.setMap(null))
-      container.replaceChildren()
     }
   }, [
     places, start, end, routePoints, buildingPlaces, selectedBuildingId,
-    graphNodes, graphEdges, compactMarkers,
+    graphNodes, graphEdges, compactMarkers, preserveViewport,
     onMapClick, onPlaceClick, onPlaceMove, onBuildingClick,
   ])
 
