@@ -45,8 +45,8 @@ declare global {
 
 type NaverMapProps = {
   places: MapPlace[]
-  start: MapPlace
-  end: MapPlace
+  start?: MapPlace
+  end?: MapPlace
   routePoints?: Array<{ latitude: number; longitude: number }>
   buildingPlaces?: MapPlace[]
   selectedBuildingId?: number
@@ -151,7 +151,7 @@ function NaverMap({
         draggable: Boolean(onPlaceMove),
         title: `${place.name} · ${place.detail}`,
         icon: {
-          ...markerIcon(place, place.id === start.id || place.id === end.id),
+          ...markerIcon(place, place.id === start?.id || place.id === end?.id),
           anchor: compactMarkers ? { x: 9, y: 21 } : { x: 12, y: 29 },
         },
       })
@@ -203,8 +203,7 @@ function NaverMap({
       }))
     })
 
-    const sourcePoints = routePoints.length > 1 ? routePoints : compactMarkers ? [] : [start, end]
-    const routeCoordinates = sourcePoints.map(point => new maps.LatLng(point.latitude, point.longitude))
+    const routeCoordinates = routePoints.map(point => new maps.LatLng(point.latitude, point.longitude))
     routeCoordinates.forEach(coordinate => bounds.extend(coordinate))
 
     if (routeCoordinates.length > 1) overlays.push(new maps.Polyline({

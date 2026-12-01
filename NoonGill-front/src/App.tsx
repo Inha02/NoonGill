@@ -60,14 +60,18 @@ function RoutePage() {
   const [startFloor, setStartFloor] = useState(1)
   const [end, setEnd] = useState<number>()
   const [endFloor, setEndFloor] = useState(1)
+  const [searched, setSearched] = useState<{ start: Building; end: Building; startFloor: number; endFloor: number }>()
   const [routes, setRoutes] = useState<RouteResult[]>([])
   const [selectedRoute, setSelectedRoute] = useState(0)
   const requestId = useRef(0)
   const route = routes[selectedRoute]
   const hasDefaultRoute = routes[0]?.routeType === 'DEFAULT'
   const [error, setError] = useState('')
-  const [mapRevision, setMapRevision] = useState(0)
   const [showAllPins, setShowAllPins] = useState(true)
+  const mapPlaces = useMemo(() => {
+    if (showAllPins || !searched) return places
+    return searched.start.id === searched.end.id ? [searched.start] : [searched.start, searched.end]
+  }, [showAllPins, searched, places])
 
   useEffect(() => {
     const refreshBuildings = () => {
@@ -75,7 +79,6 @@ function RoutePage() {
         setPlaces(values)
         setStart(current => values.some(place => place.id === current) ? current : (values[1]?.id ?? values[0]?.id))
         setEnd(current => values.some(place => place.id === current) ? current : (values[2]?.id ?? values[1]?.id))
-        setMapRevision(current => current + 1)
       }).catch(() => setError('백엔드에 연결할 수 없습니다. Spring Boot 실행 상태를 확인해 주세요.'))
     }
     const onVisibilityChange = () => { if (document.visibilityState === 'visible') refreshBuildings() }
@@ -103,22 +106,22 @@ function RoutePage() {
   useEffect(() => {
     if (endPlace && !buildingFloors(endPlace).includes(endFloor)) setEndFloor(1)
   }, [endPlace, endFloor])
-  const findRoute = async (hideOtherPins = false) => {
-    if (!start || !end) return
-    if (hideOtherPins) setShowAllPins(false)
+  const findRoute = async () => {
+    if (!startPlace || !endPlace) return
+    setSearched({ start: startPlace, end: endPlace, startFloor, endFloor })
+    setShowAllPins(false)
     const id = ++requestId.current
     setError('')
     setRoutes([])
     setSelectedRoute(0)
     try {
-      const results = await searchRoutes(start, startFloor, end, endFloor,
+      const results = await searchRoutes(startPlace.id, startFloor, endPlace.id, endFloor,
         ['FASTEST', 'RAIN_FREE'], true)
       if (id === requestId.current) setRoutes(results)
     } catch {
       if (id === requestId.current) setError('이 조건으로 이동 가능한 경로가 없습니다.')
     }
   }
-  useEffect(() => { if (start && end) void findRoute() }, [start, startFloor, end, endFloor, mapRevision])
   if (!startPlace || !endPlace) return <div className="loading-state">{error || '캠퍼스 데이터를 불러오는 중입니다…'}</div>
 
   return <div className="app-shell">
@@ -136,15 +139,17 @@ function RoutePage() {
             <select aria-label="도착 층" className="floor-select" value={endFloor} onChange={e=>setEndFloor(Number(e.target.value))}>{buildingFloors(endPlace).map(floor=><option value={floor} key={floor}>{floorLabel(floor)}</option>)}</select>
           </span></span></label>
           <button className="swap-button" onClick={()=>{setStart(end);setStartFloor(endFloor);setEnd(start);setEndFloor(startFloor)}}>⇅</button></div>
-          <button className="search-button" onClick={()=>void findRoute(true)}>길 찾기</button></div>
+          <button className="search-button" onClick={()=>void findRoute()}>길 찾기</button></div>
       </section>
       <section className="workspace"><div className="map-card"><div className="map-toolbar"><b>숙명여대 캠퍼스</b></div>
         <div className="campus-map"><NaverMap
-          places={showAllPins ? places : places.filter(place => place.id === start || place.id === end)}
-          start={startPlace} end={endPlace} routePoints={route?.points}/>
+          places={mapPlaces}
+          start={searched?.start} end={searched?.end} routePoints={route?.points}/>
           <div className="map-legend"><span><i className="indoor"/> 선택한 경로</span></div></div></div>
         <aside className="result-card"><div className="result-header"><div>
-          <h2>{startPlace.name} {floorLabel(startFloor)} <span>→</span> {endPlace.name} {floorLabel(endFloor)}</h2>
+          {searched
+            ? <h2>{searched.start.name} {floorLabel(searched.startFloor)} <span>→</span> {searched.end.name} {floorLabel(searched.endFloor)}</h2>
+            : <h2>출발·도착을 선택한 뒤 길 찾기를 눌러주세요.</h2>}
           {route && <div className="route-option-row"><select className="route-option-select" aria-label="추천 경로" value={selectedRoute}
             onChange={event => setSelectedRoute(Number(event.target.value))}>
             {routes.map((option, index) => <option value={index} key={index}>
@@ -162,12 +167,12 @@ function RoutePage() {
           </div>}
         </div></div>
           {error && <p className="route-error">{error}</p>}
-          {route && <>
+          {route && searched && <>
             {!hasDefaultRoute && <p className="field-help">도착 건물의 1층 입구를 거치는 기본 경로를 찾을 수 없습니다.</p>}
             <ol className="segment-list">{route.segments.map((s,i)=><li className={`${isLandmarkInstruction(s.instruction) ? 'landmark-step' : ''} ${s.pathType === 'ELEVATOR' || s.pathType === 'STAIRS' ? 'vertical-step' : ''}`} key={`${s.edgeId}-${i}`}><i>{i+1}</i><div className="segment-content"><strong>{instructionContent(s.instruction, s.pathType)}</strong></div></li>)}</ol>
-            <p className="arrival-message">{endPlace.name} {floorLabel(endFloor)}에 도착했습니다.</p></>}
+            <p className="arrival-message">{searched.end.name} {floorLabel(searched.endFloor)}에 도착했습니다.</p></>}
         </aside></section>
-      <section className="quick-places" id="places"><div><span className="eyebrow">QUICK ACCESS</span><h2>자주 찾는 장소</h2></div><div className="place-chips">{quickPlaces.map(p=><button onClick={()=>{setShowAllPins(true);setEnd(p.id);setEndFloor(1)}} key={p.id}><span>{p.name[0]}</span><b>{p.name}</b><small>{p.detail}</small></button>)}</div></section>
+      <section className="quick-places" id="places"><div><span className="eyebrow">QUICK ACCESS</span><h2>자주 찾는 장소</h2></div><div className="place-chips">{quickPlaces.map(p=><button onClick={()=>{setEnd(p.id);setEndFloor(1)}} key={p.id}><span>{p.name[0]}</span><b>{p.name}</b><small>{p.detail}</small></button>)}</div></section>
     </main><footer><strong>눈길</strong><span>네이버 지도는 배경과 경로 시각화에만 사용합니다.</span><small>실제 통행 가능 여부를 확인해 주세요.</small></footer>
   </div>
 }
