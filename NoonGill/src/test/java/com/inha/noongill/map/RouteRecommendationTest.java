@@ -11,6 +11,36 @@ import static org.mockito.Mockito.*;
 
 class RouteRecommendationTest {
     @Test
+    void alternativesWithFewerNodesComeBeforeShorterRoutes() {
+        RouteNodeRepository nodes = mock(RouteNodeRepository.class);
+        RouteEdgeRepository edges = mock(RouteEdgeRepository.class);
+        List<RouteNode> points = java.util.stream.LongStream.rangeClosed(1, 6).mapToObj(id -> {
+            RouteNode point = new RouteNode("지점 " + id, 37.54, 126.96, null,
+                    RouteNode.NodeType.OUTDOOR, null);
+            point.setId(id);
+            return point;
+        }).toList();
+        List<RouteEdge> links = new java.util.ArrayList<>();
+        int[][] connections = {{1, 2, 1}, {1, 3, 12}, {3, 2, 12}, {1, 4, 10}, {4, 2, 10},
+                {1, 5, 3}, {5, 6, 3}, {6, 2, 3}};
+        for (int[] link : connections) {
+            RouteEdge edge = new RouteEdge(points.get(link[0] - 1), points.get(link[1] - 1),
+                    RouteEdge.PathType.OUTDOOR, link[2], 0, false, 1, 0, true);
+            edge.setId((long) links.size() + 1);
+            edge.setBidirectional(false);
+            links.add(edge);
+        }
+        when(nodes.findAllActive()).thenReturn(points);
+        when(edges.findAllActive()).thenReturn(links);
+        GraphService graph = new GraphService(nodes, edges);
+        graph.reload();
+
+        var routes = graph.rankedRoutes(Set.of(1L), Set.of(2L), null, null, 10);
+        assertEquals(List.of(20.0, 24.0, 9.0), routes.subList(2, routes.size()).stream()
+                .map(RouteResponse::totalDistanceMeters).toList());
+    }
+
+    @Test
     void previewShowsCandidatesAndHomeShowsOnlyStarredAlternatives() {
         GraphService graph = mock(GraphService.class);
         RouteRecommendationRepository repository = mock(RouteRecommendationRepository.class);

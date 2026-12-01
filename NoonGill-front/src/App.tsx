@@ -79,7 +79,7 @@ function RoutePage({ preview = false }: { preview?: boolean }) {
   const [selectedRoute, setSelectedRoute] = useState(0)
   const requestId = useRef(0)
   const route = routes[selectedRoute]
-  const hasDefaultRoute = routes[0]?.routeType === 'DEFAULT'
+  const alternatives = routes.filter(option => option.recommendationId)
   const [error, setError] = useState('')
   const [savingRecommendation, setSavingRecommendation] = useState(false)
   const [recommendationMessage, setRecommendationMessage] = useState('')
@@ -134,7 +134,12 @@ function RoutePage({ preview = false }: { preview?: boolean }) {
     try {
       const results = await searchRoutes(startPlace.id, startFloor, endPlace.id, endFloor,
         ['FASTEST', 'RAIN_FREE'], true, preview)
-      if (id === requestId.current) setRoutes(results)
+      if (id === requestId.current) {
+        setRoutes(preview ? results : [
+          ...results.filter(option => option.recommended),
+          ...results.filter(option => !option.recommended),
+        ])
+      }
     } catch {
       if (id === requestId.current) setError('이 조건으로 이동 가능한 경로가 없습니다.')
     }
@@ -190,10 +195,11 @@ function RoutePage({ preview = false }: { preview?: boolean }) {
           {route && <div className="route-option-row"><select className="route-option-select" aria-label="추천 경로" value={selectedRoute}
             onChange={event => setSelectedRoute(Number(event.target.value))}>
             {routes.map((option, index) => <option value={index} key={index}>
-              {option.routeType === 'DEFAULT' ? '기본 경로'
+              {option.recommendationId
+                ? `${preview ? '대체 경로' : '추천 경로'} ${alternatives.indexOf(option) + 1}${preview && option.recommended ? ' ★' : ''}`
+                : option.routeType === 'DEFAULT' ? '기본 경로'
                 : option.routeType === 'RAIN_FREE' ? '실내 우선'
-                : index === (hasDefaultRoute ? 1 : 0) ? '빠른 경로'
-                : `${preview ? '대체 경로' : '추천 경로'} ${index - (hasDefaultRoute ? 2 : 1)}${preview && option.recommended ? ' ★' : ''}`}
+                : '빠른 경로'}
             </option>)}
           </select>
             {preview && route.recommendationId && <button type="button" className="route-recommendation"

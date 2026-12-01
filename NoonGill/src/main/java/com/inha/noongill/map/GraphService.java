@@ -31,7 +31,11 @@ public class GraphService {
     private record QueueEntry(RouteState state, double cost) {}
     private record Previous(RouteState state, long edgeId) {}
     private record DistancePath(List<Long> nodes, List<Arc> arcs, double meters) {}
-    private record DistanceEntry(long node, double meters) {}
+    private record DistanceEntry(long node, int hops, double meters) {}
+    private static final Comparator<DistanceEntry> ALTERNATIVE_STEP_ORDER =
+            Comparator.comparingInt(DistanceEntry::hops).thenComparingDouble(DistanceEntry::meters);
+    private static final Comparator<DistancePath> ALTERNATIVE_PATH_ORDER =
+            Comparator.<DistancePath>comparingInt(path -> path.arcs().size()).thenComparingDouble(DistancePath::meters);
     @PostConstruct
     public void reload() {
         Map<Long, RouteNode> nodes = new HashMap<>();
@@ -318,7 +322,7 @@ public class GraphService {
             alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> verticalMode(arc) != 2, alternativeLimit));
             alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> verticalMode(arc) != 1, alternativeLimit));
         }
-        alternatives.stream().sorted(Comparator.comparingDouble(DistancePath::meters))
+        alternatives.stream().sorted(ALTERNATIVE_PATH_ORDER)
                 .filter(path -> shown.add(path.nodes())).limit(alternativeLimit)
                 .map(path -> describeRoute(snapshot, RouteType.FASTEST, path.nodes(),
                         path.arcs().stream().map(arc -> arc.edge().getId()).toList()))
@@ -344,7 +348,7 @@ public class GraphService {
         Set<List<Long>> shown = new HashSet<>(existing);
         List<DistancePath> results = new ArrayList<>();
         List<DistancePath> explored = new ArrayList<>();
-        PriorityQueue<DistancePath> candidates = new PriorityQueue<>(Comparator.comparingDouble(DistancePath::meters));
+        PriorityQueue<DistancePath> candidates = new PriorityQueue<>(ALTERNATIVE_PATH_ORDER);
         Set<List<Arc>> queued = new HashSet<>();
         DistancePath next = shortestDistance(snapshot, sources, destinations, Set.of(), Set.of(), canTraverse);
         // Yen's algorithm keeps candidates from earlier deviations and emits paths by distance.
@@ -443,16 +447,17 @@ public class GraphService {
 
     private DistancePath shortestDistance(Graph snapshot, Set<Long> starts, Set<Long> ends,
                                           Set<Long> blocked, Set<Arc> excluded, Predicate<Arc> canTraverse) {
-        Map<Long, Double> distances = new HashMap<>();
+        Map<Long, DistanceEntry> best = new HashMap<>();
         Map<Long, Arc> previous = new HashMap<>();
-        PriorityQueue<DistanceEntry> queue = new PriorityQueue<>(Comparator.comparingDouble(DistanceEntry::meters));
+        PriorityQueue<DistanceEntry> queue = new PriorityQueue<>(ALTERNATIVE_STEP_ORDER);
         for (long start : starts) {
-            distances.put(start, 0d);
-            queue.add(new DistanceEntry(start, 0));
+            DistanceEntry initial = new DistanceEntry(start, 0, 0);
+            best.put(start, initial);
+            queue.add(initial);
         }
         while (!queue.isEmpty()) {
             DistanceEntry entry = queue.remove();
-            if (entry.meters() > distances.get(entry.node())) continue;
+            if (entry != best.get(entry.node())) continue;
             if (ends.contains(entry.node())) {
                 LinkedList<Arc> arcs = new LinkedList<>();
                 LinkedList<Long> nodes = new LinkedList<>();
@@ -465,11 +470,13 @@ public class GraphService {
             }
             for (Arc arc : snapshot.adjacency().getOrDefault(entry.node(), List.of())) {
                 if (blocked.contains(arc.to()) || excluded.contains(arc) || !canTraverse.test(arc)) continue;
-                double meters = entry.meters() + arc.edge().getDistanceMeters();
-                if (meters < distances.getOrDefault(arc.to(), Double.POSITIVE_INFINITY)) {
-                    distances.put(arc.to(), meters);
+                DistanceEntry candidate = new DistanceEntry(arc.to(), entry.hops() + 1,
+                        entry.meters() + arc.edge().getDistanceMeters());
+                DistanceEntry currentBest = best.get(arc.to());
+                if (currentBest == null || ALTERNATIVE_STEP_ORDER.compare(candidate, currentBest) < 0) {
+                    best.put(arc.to(), candidate);
                     previous.put(arc.to(), arc);
-                    queue.add(new DistanceEntry(arc.to(), meters));
+                    queue.add(candidate);
                 }
             }
         }
