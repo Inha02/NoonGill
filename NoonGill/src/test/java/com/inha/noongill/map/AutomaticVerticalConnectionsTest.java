@@ -3,6 +3,7 @@ package com.inha.noongill.map;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
 import static com.inha.noongill.map.MapDtos.RouteType.ACCESSIBLE;
 import static com.inha.noongill.map.MapDtos.RouteType.FASTEST;
@@ -10,6 +11,37 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class AutomaticVerticalConnectionsTest {
+    @Test
+    void defaultRouteUsesFirstFloorEntranceBeforeHeadingUpstairs() {
+        Building building = building();
+        RouteNode start = new RouteNode("정문", 37.548, 126.96, 1, RouteNode.NodeType.OUTDOOR, null);
+        RouteNode entrance = new RouteNode("1층 입구", 37.5401, 126.96, 1, RouteNode.NodeType.ENTRANCE, building);
+        RouteNode topEntrance = new RouteNode("3층 입구", 37.5401, 126.96, 3, RouteNode.NodeType.ENTRANCE, building);
+        RouteNode stairs = new RouteNode("계단", 37.54, 126.96, 1, RouteNode.NodeType.STAIRS, building);
+        start.setId(1L);
+        entrance.setId(2L);
+        topEntrance.setId(3L);
+        stairs.setId(4L);
+        RouteEdge firstFloorApproach = new RouteEdge(start, entrance, RouteEdge.PathType.OUTDOOR,
+                120, 180, false, 1, 0, true);
+        RouteEdge upperFloorShortcut = new RouteEdge(start, topEntrance, RouteEdge.PathType.OUTDOOR,
+                40, 60, false, 1, 0, true);
+        firstFloorApproach.setId(1L);
+        upperFloorShortcut.setId(2L);
+        RouteNodeRepository nodes = mock(RouteNodeRepository.class);
+        RouteEdgeRepository edges = mock(RouteEdgeRepository.class);
+        when(nodes.findAllActive()).thenReturn(List.of(start, entrance, topEntrance, stairs));
+        when(edges.findAllActive()).thenReturn(List.of(firstFloorApproach, upperFloorShortcut));
+        GraphService graph = new GraphService(nodes, edges);
+        graph.reload();
+
+        var routes = graph.rankedRoutes(Set.of(1L), Set.of(3L), building.getId(), 3);
+        assertEquals(MapDtos.RouteType.DEFAULT, routes.getFirst().routeType());
+        assertEquals(2L, routes.getFirst().points().get(1).nodeId());
+        assertEquals(3L, routes.getFirst().points().getLast().nodeId());
+        assertEquals(List.of(1L, 3L), routes.get(1).points().stream().map(MapDtos.RoutePointResponse::nodeId).toList());
+    }
+
     @Test
     void singleElevatorServesBasementAndFloorsWithoutRegisteredNodes() {
         Building building = building();

@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 import static com.inha.noongill.map.MapDtos.*;
 
@@ -145,6 +146,11 @@ public class GraphService {
     }
 
     private RouteResponse route(Graph snapshot, Set<Long> sources, Set<Long> destinations, RouteType type) {
+        return route(snapshot, sources, destinations, type, ignored -> true);
+    }
+
+    private RouteResponse route(Graph snapshot, Set<Long> sources, Set<Long> destinations, RouteType type,
+                                Predicate<Arc> canTraverse) {
         Map<RouteState, Double> distance = new HashMap<>();
         Map<RouteState, Previous> previous = new HashMap<>();
         PriorityQueue<QueueEntry> queue = new PriorityQueue<>(Comparator.comparingDouble(QueueEntry::cost));
@@ -160,6 +166,7 @@ public class GraphService {
             if (current.cost() > distance.getOrDefault(currentState, Double.POSITIVE_INFINITY)) continue;
             if (destinations.contains(currentState.nodeId())) { reached = currentState; break; }
             for (Arc arc : snapshot.adjacency().getOrDefault(currentState.nodeId(), List.of())) {
+                if (!canTraverse.test(arc)) continue;
                 boolean elevator = arc.edge().getPathType() == RouteEdge.PathType.ELEVATOR;
                 VerticalDirection nextDirection = elevator
                         ? verticalDirection(snapshot, arc.from(), arc.to())
@@ -229,24 +236,33 @@ public class GraphService {
                         snapshot, collapseWaypointSegments(snapshot, segments)));
     }
 
-    public List<RouteResponse> rankedRoutes(Set<Long> sources, Set<Long> destinations) {
+    public List<RouteResponse> rankedRoutes(Set<Long> sources, Set<Long> destinations,
+                                            Long destinationBuildingId, Integer destinationFloor) {
         Graph snapshot = graph.get();
         RouteResponse fastest = route(snapshot, sources, destinations, RouteType.FASTEST);
         RouteResponse indoor = route(snapshot, sources, destinations, RouteType.RAIN_FREE);
-        List<RouteResponse> results = new ArrayList<>(List.of(fastest, indoor));
-        Set<List<Long>> shown = new HashSet<>(List.of(routeNodes(fastest), routeNodes(indoor)));
+        List<RouteResponse> results = new ArrayList<>();
+        if (destinationBuildingId != null) {
+            defaultRoute(snapshot, sources, destinations, destinationBuildingId, destinationFloor)
+                    .ifPresent(results::add);
+        }
+        results.add(fastest);
+        results.add(indoor);
+        Set<List<Long>> shown = new HashSet<>();
+        results.forEach(result -> shown.add(routeNodes(result)));
+        int limit = results.size() + 3;
         List<DistancePath> explored = new ArrayList<>();
         PriorityQueue<DistancePath> candidates = new PriorityQueue<>(Comparator.comparingDouble(DistancePath::meters));
         Set<List<Arc>> queued = new HashSet<>();
         DistancePath next = shortestDistance(snapshot, sources, destinations, Set.of(), Set.of());
         // Yen's algorithm keeps candidates from earlier deviations and emits paths by distance.
-        while (next != null && results.size() < 5) {
+        while (next != null && results.size() < limit) {
             explored.add(next);
             if (shown.add(next.nodes())) {
                 results.add(describeRoute(snapshot, RouteType.FASTEST, next.nodes(),
                         next.arcs().stream().map(arc -> arc.edge().getId()).toList()));
             }
-            if (results.size() == 5) break;
+            if (results.size() == limit) break;
             Set<Long> unusedSources = new HashSet<>(sources);
             explored.forEach(path -> unusedSources.remove(path.nodes().getFirst()));
             queuePath(shortestDistance(snapshot, unusedSources, destinations, Set.of(), Set.of()), candidates, queued);
@@ -274,6 +290,49 @@ public class GraphService {
             next = candidates.poll();
         }
         return results;
+    }
+
+    private Optional<RouteResponse> defaultRoute(Graph snapshot, Set<Long> sources, Set<Long> destinations,
+                                                  long buildingId, Integer destinationFloor) {
+        Set<Long> buildingPoints = new HashSet<>();
+        List<Long> entrances = new ArrayList<>();
+        for (RouteNode node : snapshot.nodes().values()) {
+            if (node.getBuilding() == null || node.getBuilding().getId() != buildingId) continue;
+            buildingPoints.add(node.getId());
+            if (Objects.equals(node.getFloor(), 1) && node.getNodeType() == RouteNode.NodeType.ENTRANCE) {
+                entrances.add(node.getId());
+            }
+        }
+        boolean startsInside = sources.stream().anyMatch(buildingPoints::contains);
+        RouteResponse best = null;
+        for (long entrance : entrances) {
+            try {
+                RouteResponse approach = route(snapshot, sources, Set.of(entrance), RouteType.DEFAULT,
+                        arc -> startsInside || arc.to() == entrance || !buildingPoints.contains(arc.to()));
+                RouteResponse candidate = approach;
+                if (destinationFloor != null && destinationFloor != 1) {
+                    RouteResponse inside = route(snapshot, Set.of(entrance), destinations, RouteType.DEFAULT,
+                            arc -> buildingPoints.contains(arc.to()) && arc.edge().isIndoor());
+                    candidate = joinDefaultRoute(approach, inside);
+                }
+                if (best == null || candidate.estimatedSeconds() < best.estimatedSeconds()) best = candidate;
+            } catch (IllegalStateException ignored) {
+                // This entrance cannot serve the requested route.
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    private RouteResponse joinDefaultRoute(RouteResponse approach, RouteResponse inside) {
+        List<RoutePointResponse> points = new ArrayList<>(approach.points());
+        points.addAll(inside.points().subList(1, inside.points().size()));
+        List<RouteSegmentResponse> segments = new ArrayList<>(approach.segments());
+        segments.addAll(inside.segments());
+        double distance = approach.totalDistanceMeters() + inside.totalDistanceMeters();
+        double indoorDistance = approach.totalDistanceMeters() * approach.indoorRatio()
+                + inside.totalDistanceMeters() * inside.indoorRatio();
+        return new RouteResponse(RouteType.DEFAULT, distance, approach.estimatedSeconds() + inside.estimatedSeconds(),
+                distance == 0 ? 0 : indoorDistance / distance, List.copyOf(points), List.copyOf(segments));
     }
 
     private List<Long> routeNodes(RouteResponse route) {

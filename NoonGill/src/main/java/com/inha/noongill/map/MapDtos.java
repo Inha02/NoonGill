@@ -6,7 +6,7 @@ import java.util.List;
 
 public final class MapDtos {
     private MapDtos() {}
-    public enum RouteType { FASTEST, RAIN_FREE, ACCESSIBLE }
+    public enum RouteType { FASTEST, RAIN_FREE, ACCESSIBLE, DEFAULT }
     public enum LocationType { POINT, BUILDING, NODE }
 
     public record BuildingResponse(long id, String name, String detail, double latitude, double longitude,

@@ -26,7 +26,12 @@ public class MapController {
     @PostMapping("/routes/search")
     public List<RouteResponse> routes(@Valid @RequestBody RouteSearchRequest request,
                                       @RequestParam(defaultValue = "false") boolean ranked) {
-        if (ranked) return graphService.rankedRoutes(resolve(request.start()), resolve(request.destination()));
+        if (ranked) {
+            Long destinationBuildingId = request.destination().type() == LocationType.BUILDING
+                    ? request.destination().buildingId() : null;
+            return graphService.rankedRoutes(resolve(request.start()), resolve(request.destination()),
+                    destinationBuildingId, request.destination().floor());
+        }
         if (request.start().type() == LocationType.BUILDING
                 && request.destination().type() == LocationType.BUILDING) {
             return request.routeTypes().stream()

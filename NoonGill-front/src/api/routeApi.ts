@@ -10,7 +10,7 @@ export type RouteSegment = {
   distanceMeters: number; estimatedSeconds: number; pathType: string; indoor: boolean
 }
 export type RouteResult = {
-  routeType: RouteType; totalDistanceMeters: number; estimatedSeconds: number
+  routeType: RouteType | 'DEFAULT'; totalDistanceMeters: number; estimatedSeconds: number
   indoorRatio: number; points: RoutePoint[]; segments: RouteSegment[]
 }
 
