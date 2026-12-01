@@ -40,9 +40,77 @@ public class GraphService {
                 addGraphEdge(edges, adjacency, edge);
             }
         });
+        addVerticalConnections(nodes, edges, adjacency);
         graph.set(new Graph(Map.copyOf(nodes), Map.copyOf(edges),
                 adjacency.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
                         Map.Entry::getKey, entry -> List.copyOf(entry.getValue())))));
+    }
+
+    private void addVerticalConnections(Map<Long, RouteNode> nodes, Map<Long, RouteEdge> edges,
+                                        Map<Long, List<Arc>> adjacency) {
+        Map<Long, List<RouteNode>> byBuilding = new TreeMap<>();
+        nodes.values().stream().filter(node -> node.getBuilding() != null && node.getFloor() != null)
+                .sorted(Comparator.comparing(RouteNode::getId))
+                .forEach(node -> byBuilding.computeIfAbsent(node.getBuilding().getId(), ignored -> new ArrayList<>()).add(node));
+        long nextNodeId = -1;
+        long nextEdgeId = -1;
+        for (List<RouteNode> buildingNodes : byBuilding.values()) {
+            Building building = buildingNodes.getFirst().getBuilding();
+            SortedSet<Integer> floors = new TreeSet<>();
+            for (int floor = -building.getBasementFloorCount(); floor <= building.getFloorCount(); floor++) {
+                if (floor != 0) floors.add(floor);
+            }
+            Map<Integer, List<RouteNode>> landings = new HashMap<>();
+            for (RouteNode shaft : buildingNodes) {
+                if (!isVerticalNode(shaft) || !floors.contains(shaft.getFloor())) continue;
+                boolean elevator = shaft.getNodeType() == RouteNode.NodeType.ELEVATOR;
+                RouteNode previous = null;
+                for (int floor : floors) {
+                    RouteNode landing = shaft;
+                    if (floor != shaft.getFloor()) {
+                        String name = building.getName() + " " + floorLabel(floor)
+                                + (elevator ? " 엘리베이터" : " 계단");
+                        landing = new RouteNode(name, shaft.getLatitude(), shaft.getLongitude(), floor,
+                                shaft.getNodeType(), building);
+                        landing.setId(nextNodeId--);
+                        nodes.put(landing.getId(), landing);
+                    }
+                    landings.computeIfAbsent(floor, ignored -> new ArrayList<>()).add(landing);
+                    if (previous != null) {
+                        RouteEdge edge = new RouteEdge(previous, landing,
+                                elevator ? RouteEdge.PathType.ELEVATOR : RouteEdge.PathType.STAIRS,
+                                4, elevator ? 20 : 12, true, 0, elevator ? 0 : 16, elevator);
+                        edge.setId(nextEdgeId--);
+                        addGraphEdge(edges, adjacency, edge);
+                    }
+                    previous = landing;
+                }
+            }
+            for (RouteNode node : buildingNodes) {
+                if (isVerticalNode(node)) continue;
+                EnumSet<RouteNode.NodeType> linkedTypes = EnumSet.noneOf(RouteNode.NodeType.class);
+                List<RouteNode> nearestFirst = landings.getOrDefault(node.getFloor(), List.of()).stream()
+                        .sorted(Comparator.comparingDouble(landing -> horizontalDistance(node, landing))).toList();
+                for (RouteNode landing : nearestFirst) {
+                    if (!linkedTypes.add(landing.getNodeType())) continue;
+                    boolean explicitlyConnected = adjacency.getOrDefault(node.getId(), List.of()).stream()
+                            .anyMatch(arc -> arc.to() == landing.getId());
+                    if (explicitlyConnected) continue;
+                    RouteEdge edge = new RouteEdge(node, landing, RouteEdge.PathType.CORRIDOR,
+                            Math.max(1, horizontalDistance(node, landing)), 0, true, 0, 0, true);
+                    edge.setId(nextEdgeId--);
+                    addGraphEdge(edges, adjacency, edge);
+                }
+            }
+        }
+    }
+
+    private boolean isVerticalNode(RouteNode node) {
+        return node.getNodeType() == RouteNode.NodeType.STAIRS || node.getNodeType() == RouteNode.NodeType.ELEVATOR;
+    }
+
+    private double horizontalDistance(RouteNode from, RouteNode to) {
+        return haversine(from.getLatitude(), from.getLongitude(), to.getLatitude(), to.getLongitude());
     }
 
     private void addGraphEdge(
@@ -416,6 +484,7 @@ public class GraphService {
 
     public Set<Long> nearest(double latitude, double longitude, Integer floor) {
         return graph.get().nodes().values().stream()
+                .filter(node -> node.getId() > 0)
                 .filter(node -> floor == null || node.getFloor() == null || floor.equals(node.getFloor()))
                 .min(Comparator.comparingDouble(node -> haversine(latitude, longitude, node.getLatitude(), node.getLongitude())))
                 .map(node -> Set.of(node.getId()))
