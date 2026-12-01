@@ -16,6 +16,8 @@ public class RouteNode {
     private double latitude;
     private double longitude;
     private Integer floor;
+    private Integer servedFromFloor;
+    private Integer servedToFloor;
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     private NodeType nodeType;
     @ManyToOne(fetch = FetchType.LAZY)

@@ -228,6 +228,11 @@ export default function AdminMapEditor() {
   }, [])
 
   const selectedNode = data.nodes.find(node => node.id === selected[0])
+  const verticalBuilding = data.buildings.find(building => building.id === selectedNode?.buildingId)
+  const verticalFloors = verticalBuilding ? [
+    ...Array.from({ length: verticalBuilding.basementFloorCount ?? 0 }, (_, i) => i - verticalBuilding.basementFloorCount),
+    ...Array.from({ length: verticalBuilding.floorCount }, (_, i) => i + 1),
+  ] : []
   const selectedBuilding = data.buildings.find(building => building.id === selectedBuildingId)
   const selectedEdge = data.edges.find(edge => edge.id === selectedEdgeId)
   const selectedEdgeStart = selectedEdge
@@ -413,11 +418,28 @@ export default function AdminMapEditor() {
               ['CONNECTOR', '연결통로'],
               ['WAYPOINT', '길안내'],
             ].map(([value, label]) => <option value={value} key={value}>{label} ({value})</option>)}</select></label>
-          <label>건물<select value={selectedNode.buildingId ?? ''} onChange={e => updateNode({ buildingId: e.target.value ? Number(e.target.value) : null })}>
+          <label>건물<select value={selectedNode.buildingId ?? ''} onChange={e => updateNode({
+            buildingId: e.target.value ? Number(e.target.value) : null, servedFromFloor: null, servedToFloor: null,
+          })}>
             <option value="">없음</option>{data.buildings.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}</select></label>
           <label>층<input type="number" value={selectedNode.floor ?? ''} onChange={e => updateNode({ floor: e.target.value ? Number(e.target.value) : null })}/></label>
-          {(selectedNode.nodeType === 'STAIRS' || selectedNode.nodeType === 'ELEVATOR') &&
-            <p className="field-help">건물을 지정하고 게시하면 등록된 층에 자동 연결됩니다. 층을 비우면 1층(지상층이 없으면 B1)을 기준으로 연결합니다.</p>}
+          {(selectedNode.nodeType === 'STAIRS' || selectedNode.nodeType === 'ELEVATOR') && <>
+            <div className="edge-number-grid">
+              <label>이동 시작층<select value={selectedNode.servedFromFloor ?? ''} disabled={!verticalFloors.length}
+                onChange={e => updateNode({ servedFromFloor: e.target.value === '' ? null : Number(e.target.value) })}>
+                <option value="">건물 최저층</option>
+                {verticalFloors.map(floor => <option key={floor} value={floor}>{floorName(floor)}</option>)}
+              </select></label>
+              <label>이동 끝층<select value={selectedNode.servedToFloor ?? ''} disabled={!verticalFloors.length}
+                onChange={e => updateNode({ servedToFloor: e.target.value === '' ? null : Number(e.target.value) })}>
+                <option value="">건물 최고층</option>
+                {verticalFloors.map(floor => <option key={floor} value={floor}>{floorName(floor)}</option>)}
+              </select></label>
+            </div>
+            <p className="field-help">{verticalFloors.length
+              ? '이동 범위를 따로 지정하지 않으면 건물 전체 층을 연결합니다.'
+              : '이동 범위를 설정하려면 건물을 지정하고 건물의 층수를 등록하세요.'}</p>
+          </>}
           <small>{selectedNode.latitude.toFixed(7)}, {selectedNode.longitude.toFixed(7)}</small>
         </div> : null}
         <h3>표시 중인 지점 {visibleNodes.length}개</h3>

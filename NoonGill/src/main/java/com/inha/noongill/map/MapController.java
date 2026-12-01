@@ -73,7 +73,8 @@ public class MapController {
     private NodeResponse node(RouteNode value) {
         return new NodeResponse(value.getId(), value.getName(), value.getLatitude(), value.getLongitude(), value.getFloor(),
                 value.getNodeType(), value.getBuilding() == null ? null : value.getBuilding().getId(),
-                value.getIndoorX(), value.getIndoorY(), value.isVirtualNode());
+                value.getIndoorX(), value.getIndoorY(), value.isVirtualNode(),
+                value.getServedFromFloor(), value.getServedToFloor());
     }
     private EdgeResponse edge(RouteEdge value) {
         return new EdgeResponse(value.getId(), value.getStartNode().getId(), value.getEndNode().getId(),

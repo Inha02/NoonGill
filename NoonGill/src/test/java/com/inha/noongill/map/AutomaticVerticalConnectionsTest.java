@@ -12,6 +12,21 @@ import static org.mockito.Mockito.*;
 
 class AutomaticVerticalConnectionsTest {
     @Test
+    void elevatorConnectsOnlyFloorsInItsConfiguredRange() {
+        RouteNode elevator = new RouteNode("엘리베이터", 37.54, 126.96, null,
+                RouteNode.NodeType.ELEVATOR, building());
+        elevator.setId(1L);
+        elevator.setServedFromFloor(2);
+        elevator.setServedToFloor(3);
+        GraphService graph = graphWith(elevator);
+
+        var route = graph.routeBetweenBuildingFloors(10, 2, 10, 3, FASTEST);
+        assertEquals(List.of(2, 3), route.points().stream().map(MapDtos.RoutePointResponse::floor).toList());
+        assertThrows(IllegalArgumentException.class,
+                () -> graph.routeBetweenBuildingFloors(10, 1, 10, 3, FASTEST));
+    }
+
+    @Test
     void elevatorIsPreferredOverNearbyStairsWithoutInflatingDisplayedTime() {
         Building building = building();
         RouteNode stairs = new RouteNode("계단", 37.54, 126.96, 1, RouteNode.NodeType.STAIRS, building);

@@ -51,6 +51,10 @@ public class AdminMapService {
                 node.setLongitude(change.longitude());
                 node.setFloor(change.floor());
                 node.setNodeType(change.nodeType());
+                boolean vertical = change.nodeType() == RouteNode.NodeType.STAIRS
+                        || change.nodeType() == RouteNode.NodeType.ELEVATOR;
+                node.setServedFromFloor(vertical ? change.servedFromFloor() : null);
+                node.setServedToFloor(vertical ? change.servedToFloor() : null);
                 node.setBuilding(change.buildingId() == null ? null
                         : resolveBuilding(change.buildingId(), resolvedBuildings));
                 node.setIndoorX(change.indoorX());

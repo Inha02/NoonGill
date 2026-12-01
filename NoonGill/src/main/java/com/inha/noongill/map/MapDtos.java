@@ -13,7 +13,7 @@ public final class MapDtos {
                                    int floorCount, int basementFloorCount) {}
     public record NodeResponse(long id, String name, double latitude, double longitude, Integer floor,
                                RouteNode.NodeType nodeType, Long buildingId, Double indoorX, Double indoorY,
-                               boolean virtualNode) {}
+                               boolean virtualNode, Integer servedFromFloor, Integer servedToFloor) {}
     public record EdgeResponse(long id, long startNodeId, long endNodeId, RouteEdge.PathType pathType,
                                double distanceMeters, double durationSeconds, boolean indoor,
                                double rainExposure, int stairCount, boolean wheelchairAccessible,
@@ -37,7 +37,8 @@ public final class MapDtos {
 
     public record NodeChange(Long id, @NotBlank String name, double latitude, double longitude,
                              Integer floor, @NotNull RouteNode.NodeType nodeType, Long buildingId,
-                             Double indoorX, Double indoorY, boolean virtualNode) {}
+                             Double indoorX, Double indoorY, boolean virtualNode,
+                             Integer servedFromFloor, Integer servedToFloor) {}
     public record BuildingChange(Long id, @NotBlank String name, String detail,
                                  double latitude, double longitude, @Min(0) int floorCount,
                                  @PositiveOrZero int basementFloorCount) {}
