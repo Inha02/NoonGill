@@ -20,10 +20,11 @@ export async function searchRoutes(
   destinationBuildingId: number,
   destinationFloor: number,
   routeTypes: RouteType[],
+  ranked = false,
 ) {
   return (await axios.post<RouteResult[]>('/api/routes/search', {
     start: { type: 'BUILDING', buildingId: startBuildingId, floor: startFloor },
     destination: { type: 'BUILDING', buildingId: destinationBuildingId, floor: destinationFloor },
     routeTypes,
-  })).data
+  }, { params: { ranked } })).data
 }

@@ -151,6 +151,10 @@ button { cursor: pointer; }
 .route-summary { margin: 22px 0 20px; padding: 17px; display: flex; align-items: baseline; gap: 12px; border-radius: 12px; background: #f7f8fb; }
 .route-summary strong { color: var(--navy); font-size: 27px; letter-spacing: -.05em; }
 .route-summary span { color: #828ba1; font-size: 11px; }
+.route-options { display: grid; gap: 6px; margin: 16px 0 20px; padding: 0; list-style: none; }
+.route-options button { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; width: 100%; padding: 10px 12px; text-align: left; color: var(--navy); border: 1px solid var(--line); border-radius: 8px; background: white; }
+.route-options button[aria-pressed="true"] { border-color: var(--blue); background: var(--pale-blue); }
+.route-options span { font-size: 11px; color: var(--muted); }
 .segment-list { margin: 0; padding: 0; list-style: none; }
 .segment-list li { min-height: 58px; display: flex; gap: 12px; position: relative; }
 .segment-list li:last-child { min-height: 0; }

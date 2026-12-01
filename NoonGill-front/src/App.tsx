@@ -1,15 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import NaverMap from './NaverMap'
 import AdminMapEditor from './AdminMapEditor'
 import { getBuildings, type Building } from './api/buildingApi'
-import { searchRoutes, type RouteResult, type RouteType } from './api/routeApi'
-
-const modes: { id: RouteType; label: string; icon: string }[] = [
-  { id: 'FASTEST', label: '가장 빠른 길', icon: '↗' },
-  { id: 'RAIN_FREE', label: '실내 위주', icon: '⌂' },
-  { id: 'ACCESSIBLE', label: '계단 없는 길', icon: '◿' },
-]
+import { searchRoutes, type RouteResult } from './api/routeApi'
 
 const quickPlaceNames = ['1캠퍼스 정문', '2캠퍼스 정문', '중앙도서관', '명신관']
 
@@ -66,8 +60,11 @@ function RoutePage() {
   const [startFloor, setStartFloor] = useState(1)
   const [end, setEnd] = useState<number>()
   const [endFloor, setEndFloor] = useState(1)
-  const [mode, setMode] = useState<RouteType>('RAIN_FREE')
-  const [route, setRoute] = useState<RouteResult>()
+  const [accessible, setAccessible] = useState(false)
+  const [routes, setRoutes] = useState<RouteResult[]>([])
+  const [selectedRoute, setSelectedRoute] = useState(0)
+  const requestId = useRef(0)
+  const route = routes[selectedRoute]
   const [error, setError] = useState('')
   const [mapRevision, setMapRevision] = useState(0)
   const [showAllPins, setShowAllPins] = useState(true)
@@ -109,10 +106,19 @@ function RoutePage() {
   const findRoute = async (hideOtherPins = false) => {
     if (!start || !end) return
     if (hideOtherPins) setShowAllPins(false)
-    try { setError(''); setRoute((await searchRoutes(start, startFloor, end, endFloor, [mode]))[0]) }
-    catch { setError('이 조건으로 이동 가능한 경로가 없습니다.') }
+    const id = ++requestId.current
+    setError('')
+    setRoutes([])
+    setSelectedRoute(0)
+    try {
+      const results = await searchRoutes(start, startFloor, end, endFloor,
+        accessible ? ['ACCESSIBLE'] : ['FASTEST', 'RAIN_FREE'], !accessible)
+      if (id === requestId.current) setRoutes(results)
+    } catch {
+      if (id === requestId.current) setError('이 조건으로 이동 가능한 경로가 없습니다.')
+    }
   }
-  useEffect(() => { if (start && end) void findRoute() }, [start, startFloor, end, endFloor, mode, mapRevision])
+  useEffect(() => { if (start && end) void findRoute() }, [start, startFloor, end, endFloor, accessible, mapRevision])
   if (!startPlace || !endPlace) return <div className="loading-state">{error || '캠퍼스 데이터를 불러오는 중입니다…'}</div>
 
   return <div className="app-shell">
@@ -130,7 +136,8 @@ function RoutePage() {
             <select aria-label="도착 층" className="floor-select" value={endFloor} onChange={e=>setEndFloor(Number(e.target.value))}>{buildingFloors(endPlace).map(floor=><option value={floor} key={floor}>{floorLabel(floor)}</option>)}</select>
           </span></span></label>
           <button className="swap-button" onClick={()=>{setStart(end);setStartFloor(endFloor);setEnd(start);setEndFloor(startFloor)}}>⇅</button></div>
-          <div className="mode-fields">{modes.map(item=><button className={mode===item.id?'selected':''} onClick={()=>setMode(item.id)} key={item.id}><span>{item.icon}</span>{item.label}</button>)}</div>
+          <div className="mode-fields"><button className={accessible ? 'selected' : ''} aria-pressed={accessible}
+            onClick={() => setAccessible(value => !value)}>계단 없는 길</button></div>
           <button className="search-button" onClick={()=>void findRoute(true)}>길 찾기</button></div>
       </section>
       <section className="workspace"><div className="map-card"><div className="map-toolbar"><b>숙명여대 캠퍼스</b></div>
@@ -138,9 +145,14 @@ function RoutePage() {
           places={showAllPins ? places : places.filter(place => place.id === start || place.id === end)}
           start={startPlace} end={endPlace} routePoints={route?.points}/>
           <div className="map-legend"><span><i className="indoor"/> 선택한 경로</span></div></div></div>
-        <aside className="result-card"><div className="result-header"><div><span className="result-badge">{modes.find(v=>v.id===mode)?.label}</span><h2>{startPlace.name} {floorLabel(startFloor)} <span>→</span> {endPlace.name} {floorLabel(endFloor)}</h2></div></div>
+        <aside className="result-card"><div className="result-header"><div><h2>{startPlace.name} {floorLabel(startFloor)} <span>→</span> {endPlace.name} {floorLabel(endFloor)}</h2></div></div>
           {error && <p className="route-error">{error}</p>}
-          {route && <><div className="route-summary"><strong>약 {Math.max(1,Math.ceil(route.estimatedSeconds/60))}분</strong><span>{Math.round(route.totalDistanceMeters)}m</span><span>실내 {Math.round(route.indoorRatio*100)}%</span></div>
+          {route && <><ol className="route-options" aria-label="추천 경로">{routes.map((option, index) =>
+            <li key={index}><button type="button" aria-pressed={index === selectedRoute}
+              onClick={() => setSelectedRoute(index)}>
+              <strong>{option.routeType === 'ACCESSIBLE' ? '계단 없는 길' : index === 0 ? '가장 빠른 길' : index === 1 ? '실내 위주' : `대체 경로 ${index - 1}`}</strong>
+              <span>약 {Math.max(1, Math.ceil(option.estimatedSeconds / 60))}분 · {Math.round(option.totalDistanceMeters)}m · 실내 {Math.round(option.indoorRatio * 100)}%</span>
+            </button></li>)}</ol>
             <ol className="segment-list">{route.segments.map((s,i)=><li className={`${isLandmarkInstruction(s.instruction) ? 'landmark-step' : ''} ${s.pathType === 'ELEVATOR' || s.pathType === 'STAIRS' ? 'vertical-step' : ''}`} key={s.edgeId}><i>{i+1}</i><div className="segment-content"><strong>{instructionContent(s.instruction, s.pathType)}</strong><small>{s.indoor?'실내':'실외'} · {s.pathType} · {Math.round(s.estimatedSeconds)}초</small></div></li>)}</ol>
             <p className="arrival-message">{endPlace.name} {floorLabel(endFloor)}에 도착했습니다.</p></>}
         </aside></section>

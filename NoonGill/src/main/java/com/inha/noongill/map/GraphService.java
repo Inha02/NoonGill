@@ -25,7 +25,9 @@ public class GraphService {
     private record RouteState(long nodeId, VerticalDirection lastVerticalDirection,
                               boolean ridingElevator) {}
     private record QueueEntry(RouteState state, double cost) {}
-    private record Previous(RouteState state, long edgeId, double boardingSeconds) {}
+    private record Previous(RouteState state, long edgeId) {}
+    private record DistancePath(List<Long> nodes, List<Arc> arcs, double meters) {}
+    private record DistanceEntry(long node, double meters) {}
     @PostConstruct
     public void reload() {
         Map<Long, RouteNode> nodes = new HashMap<>();
@@ -57,7 +59,10 @@ public class GraphService {
     }
 
     public RouteResponse route(Set<Long> sources, Set<Long> destinations, RouteType type) {
-        Graph snapshot = graph.get();
+        return route(graph.get(), sources, destinations, type);
+    }
+
+    private RouteResponse route(Graph snapshot, Set<Long> sources, Set<Long> destinations, RouteType type) {
         Map<RouteState, Double> distance = new HashMap<>();
         Map<RouteState, Previous> previous = new HashMap<>();
         PriorityQueue<QueueEntry> queue = new PriorityQueue<>(Comparator.comparingDouble(QueueEntry::cost));
@@ -94,7 +99,7 @@ public class GraphService {
                 if (candidate < distance.getOrDefault(nextState, Double.POSITIVE_INFINITY)) {
                     distance.put(nextState, candidate);
                     previous.put(nextState,
-                            new Previous(currentState, arc.edge().getId(), boardingSeconds));
+                            new Previous(currentState, arc.edge().getId()));
                     queue.add(new QueueEntry(nextState, candidate));
                 }
             }
@@ -105,22 +110,29 @@ public class GraphService {
 
         LinkedList<Long> nodeIds = new LinkedList<>();
         LinkedList<Long> edgeIds = new LinkedList<>();
-        LinkedList<Double> boardingSeconds = new LinkedList<>();
         for (RouteState cursor = reached;;) {
             nodeIds.addFirst(cursor.nodeId());
             Previous step = previous.get(cursor);
             if (step == null) break;
             edgeIds.addFirst(step.edgeId());
-            boardingSeconds.addFirst(step.boardingSeconds());
             cursor = step.state();
         }
+        return describeRoute(snapshot, type, nodeIds, edgeIds);
+    }
+
+    private RouteResponse describeRoute(Graph snapshot, RouteType type, List<Long> nodeIds, List<Long> edgeIds) {
         List<RoutePointResponse> points = nodeIds.stream().map(id -> point(snapshot.nodes().get(id))).toList();
         List<RouteSegmentResponse> segments = new ArrayList<>();
         double totalDistance = 0, totalSeconds = 0, indoorDistance = 0;
+        boolean ridingElevator = false;
+        nodeIds = new ArrayList<>(nodeIds);
+        edgeIds = new ArrayList<>(edgeIds);
         for (int i = 0; i < edgeIds.size(); i++) {
             RouteEdge edge = snapshot.edges().get(edgeIds.get(i));
             long from = nodeIds.get(i), to = nodeIds.get(i + 1);
-            double segmentSeconds = duration(edge) + boardingSeconds.get(i);
+            boolean elevator = edge.getPathType() == RouteEdge.PathType.ELEVATOR;
+            double segmentSeconds = duration(edge) + (elevator && !ridingElevator ? ELEVATOR_BOARDING_SECONDS : 0);
+            ridingElevator = elevator;
             totalDistance += edge.getDistanceMeters();
             totalSeconds += segmentSeconds;
             if (edge.isIndoor()) indoorDistance += edge.getDistanceMeters();
@@ -133,6 +145,96 @@ public class GraphService {
                 totalDistance == 0 ? 0 : indoorDistance / totalDistance,
                 points, collapseElevatorSegments(
                         snapshot, collapseWaypointSegments(snapshot, segments)));
+    }
+
+    public List<RouteResponse> rankedRoutes(Set<Long> sources, Set<Long> destinations) {
+        Graph snapshot = graph.get();
+        RouteResponse fastest = route(snapshot, sources, destinations, RouteType.FASTEST);
+        RouteResponse indoor = route(snapshot, sources, destinations, RouteType.RAIN_FREE);
+        List<RouteResponse> results = new ArrayList<>(List.of(fastest, indoor));
+        Set<List<Long>> shown = new HashSet<>(List.of(routeNodes(fastest), routeNodes(indoor)));
+        List<DistancePath> explored = new ArrayList<>();
+        PriorityQueue<DistancePath> candidates = new PriorityQueue<>(Comparator.comparingDouble(DistancePath::meters));
+        Set<List<Arc>> queued = new HashSet<>();
+        DistancePath next = shortestDistance(snapshot, sources, destinations, Set.of(), Set.of());
+        // Yen's algorithm keeps candidates from earlier deviations and emits paths by distance.
+        while (next != null && results.size() < 5) {
+            explored.add(next);
+            if (shown.add(next.nodes())) {
+                results.add(describeRoute(snapshot, RouteType.FASTEST, next.nodes(),
+                        next.arcs().stream().map(arc -> arc.edge().getId()).toList()));
+            }
+            if (results.size() == 5) break;
+            Set<Long> unusedSources = new HashSet<>(sources);
+            explored.forEach(path -> unusedSources.remove(path.nodes().getFirst()));
+            queuePath(shortestDistance(snapshot, unusedSources, destinations, Set.of(), Set.of()), candidates, queued);
+            Set<Long> blocked = new HashSet<>();
+            double prefixMeters = 0;
+            for (int i = 0; i < next.arcs().size(); i++) {
+                List<Arc> prefix = next.arcs().subList(0, i);
+                long spur = next.nodes().get(i);
+                Set<Arc> excluded = new HashSet<>();
+                for (DistancePath path : explored) {
+                    if (path.arcs().size() > i && path.nodes().getFirst().equals(next.nodes().getFirst())
+                            && path.arcs().subList(0, i).equals(prefix)) excluded.add(path.arcs().get(i));
+                }
+                DistancePath suffix = shortestDistance(snapshot, Set.of(spur), destinations, blocked, excluded);
+                if (suffix != null) {
+                    List<Arc> arcs = new ArrayList<>(prefix);
+                    arcs.addAll(suffix.arcs());
+                    List<Long> nodes = new ArrayList<>(next.nodes().subList(0, i));
+                    nodes.addAll(suffix.nodes());
+                    queuePath(new DistancePath(nodes, arcs, prefixMeters + suffix.meters()), candidates, queued);
+                }
+                blocked.add(spur);
+                prefixMeters += next.arcs().get(i).edge().getDistanceMeters();
+            }
+            next = candidates.poll();
+        }
+        return results;
+    }
+
+    private List<Long> routeNodes(RouteResponse route) {
+        return route.points().stream().map(RoutePointResponse::nodeId).toList();
+    }
+
+    private void queuePath(DistancePath path, PriorityQueue<DistancePath> candidates, Set<List<Arc>> queued) {
+        if (path != null && queued.add(path.arcs())) candidates.add(path);
+    }
+
+    private DistancePath shortestDistance(Graph snapshot, Set<Long> starts, Set<Long> ends,
+                                          Set<Long> blocked, Set<Arc> excluded) {
+        Map<Long, Double> distances = new HashMap<>();
+        Map<Long, Arc> previous = new HashMap<>();
+        PriorityQueue<DistanceEntry> queue = new PriorityQueue<>(Comparator.comparingDouble(DistanceEntry::meters));
+        for (long start : starts) {
+            distances.put(start, 0d);
+            queue.add(new DistanceEntry(start, 0));
+        }
+        while (!queue.isEmpty()) {
+            DistanceEntry entry = queue.remove();
+            if (entry.meters() > distances.get(entry.node())) continue;
+            if (ends.contains(entry.node())) {
+                LinkedList<Arc> arcs = new LinkedList<>();
+                LinkedList<Long> nodes = new LinkedList<>();
+                nodes.add(entry.node());
+                for (Arc arc = previous.get(entry.node()); arc != null; arc = previous.get(arc.from())) {
+                    arcs.addFirst(arc);
+                    nodes.addFirst(arc.from());
+                }
+                return new DistancePath(nodes, arcs, entry.meters());
+            }
+            for (Arc arc : snapshot.adjacency().getOrDefault(entry.node(), List.of())) {
+                if (blocked.contains(arc.to()) || excluded.contains(arc)) continue;
+                double meters = entry.meters() + arc.edge().getDistanceMeters();
+                if (meters < distances.getOrDefault(arc.to(), Double.POSITIVE_INFINITY)) {
+                    distances.put(arc.to(), meters);
+                    previous.put(arc.to(), arc);
+                    queue.add(new DistanceEntry(arc.to(), meters));
+                }
+            }
+        }
+        return null;
     }
 
     private List<RouteSegmentResponse> collapseWaypointSegments(
