@@ -60,7 +60,9 @@ button { cursor: pointer; }
 }
 .search-button { border: 0; border-radius: 12px; color: white; background: var(--blue); font-weight: 800; box-shadow: 0 8px 20px rgba(51,95,218,.25); }
 
-.workspace { max-width: 1440px; margin: 0 auto; padding: 28px 4vw; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(340px, .8fr); gap: 22px; }
+.workspace { max-width: 1440px; margin: 0 auto; padding: 28px 4vw; display: grid; grid-template-columns: minmax(340px, .8fr) minmax(0, 1.7fr); grid-template-areas: "directions map"; gap: 22px; }
+.workspace > .map-card { grid-area: map; }
+.workspace > .result-card { grid-area: directions; }
 .map-card, .result-card { background: white; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 8px 28px rgba(29,42,74,.07); overflow: hidden; }
 .map-toolbar { height: 59px; padding: 10px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); }
 .floor-switcher { display: flex; padding: 3px; border-radius: 9px; background: #f1f3f8; }
@@ -252,7 +254,7 @@ footer strong { color: var(--navy); font-size: 15px; } footer small { margin-lef
 @media (max-width: 960px) {
   .route-controls { grid-template-columns: 1fr; }
   .search-button { height: 50px; }
-  .workspace { grid-template-columns: 1fr; }
+  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "map" "directions"; }
   .campus-map, .naver-map { height: 470px; min-height: 470px; }
   .quick-places { align-items: stretch; flex-direction: column; }
   .place-chips { width: 100%; }
