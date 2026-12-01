@@ -147,10 +147,7 @@ button { cursor: pointer; }
 .route-summary { margin: 22px 0 20px; padding: 17px; display: flex; align-items: baseline; gap: 12px; border-radius: 12px; background: #f7f8fb; }
 .route-summary strong { color: var(--navy); font-size: 27px; letter-spacing: -.05em; }
 .route-summary span { color: #828ba1; font-size: 11px; }
-.route-options { display: grid; gap: 6px; margin: 16px 0 20px; padding: 0; list-style: none; }
-.route-options button { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; width: 100%; padding: 10px 12px; text-align: left; color: var(--navy); border: 1px solid var(--line); border-radius: 8px; background: white; }
-.route-options button[aria-pressed="true"] { border-color: var(--blue); background: var(--pale-blue); }
-.route-options span { font-size: 11px; color: var(--muted); }
+.route-option-select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--navy); background: var(--pale-blue); font-size: 12px; font-weight: 700; cursor: pointer; }
 .segment-list { margin: 0; padding: 0; list-style: none; }
 .segment-list li { min-height: 58px; display: flex; gap: 12px; position: relative; }
 .segment-list li:last-child { min-height: 0; }
@@ -161,10 +158,8 @@ button { cursor: pointer; }
 .segment-list .place-name { color: var(--navy); font-size: 14px; font-weight: 850; letter-spacing: -.025em; }
 .segment-list .connection-label { color: var(--navy); font-size: 14px; font-weight: 850; letter-spacing: -.025em; }
 .segment-list .movement-text { color: #8d95a7; font-size: 10px; font-weight: 500; }
-.segment-list small { color: #9ca3b5; font-size: 9px; }
 .segment-list .vertical-step strong { font-weight: 500; }
 .segment-list .vertical-step .movement-text { color: #7f8798; font-size: 10px; }
-.segment-list .vertical-step small { color: #adb3c0; }
 .arrival-message { margin: 20px 0 8px; padding-top: 14px; color: var(--navy); border-top: 1px solid var(--line); font-size: 13px; font-weight: 400; text-align: center; }
 .report-link { width: 100%; margin-top: 14px; color: #949cad; border: 0; background: transparent; font-size: 9px; }
 

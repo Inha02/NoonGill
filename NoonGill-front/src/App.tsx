@@ -143,19 +143,26 @@ function RoutePage() {
           places={showAllPins ? places : places.filter(place => place.id === start || place.id === end)}
           start={startPlace} end={endPlace} routePoints={route?.points}/>
           <div className="map-legend"><span><i className="indoor"/> 선택한 경로</span></div></div></div>
-        <aside className="result-card"><div className="result-header"><div><h2>{startPlace.name} {floorLabel(startFloor)} <span>→</span> {endPlace.name} {floorLabel(endFloor)}</h2></div></div>
+        <aside className="result-card"><div className="result-header"><div>
+          {route && <select className="route-option-select" aria-label="추천 경로" value={selectedRoute}
+            onChange={event => setSelectedRoute(Number(event.target.value))}>
+            {routes.map((option, index) => <option value={index} key={index}>
+              {option.routeType === 'DEFAULT' ? '기본 경로'
+                : option.routeType === 'RAIN_FREE' ? '실내 우선'
+                : index === (hasDefaultRoute ? 1 : 0) ? '빠른 경로'
+                : `대체 경로 ${index - (hasDefaultRoute ? 2 : 1)}`}
+            </option>)}
+          </select>}
+          <h2>{startPlace.name} {floorLabel(startFloor)} <span>→</span> {endPlace.name} {floorLabel(endFloor)}</h2>
+        </div></div>
           {error && <p className="route-error">{error}</p>}
-          {route && <><ol className="route-options" aria-label="추천 경로">{routes.map((option, index) =>
-            <li key={index}><button type="button" aria-pressed={index === selectedRoute}
-              onClick={() => setSelectedRoute(index)}>
-              <strong>{option.routeType === 'DEFAULT' ? '기본길'
-                : option.routeType === 'RAIN_FREE' ? '실내 위주'
-                : index === (hasDefaultRoute ? 1 : 0) ? '가장 빠른 길'
-                : `대체 경로 ${index - (hasDefaultRoute ? 2 : 1)}`}</strong>
-              <span>약 {Math.max(1, Math.ceil(option.estimatedSeconds / 60))}분 · {Math.round(option.totalDistanceMeters)}m · 실내 {Math.round(option.indoorRatio * 100)}%</span>
-            </button></li>)}</ol>
-            {!hasDefaultRoute && <p className="field-help">도착 건물의 1층 입구를 거치는 기본길을 찾을 수 없습니다.</p>}
-            <ol className="segment-list">{route.segments.map((s,i)=><li className={`${isLandmarkInstruction(s.instruction) ? 'landmark-step' : ''} ${s.pathType === 'ELEVATOR' || s.pathType === 'STAIRS' ? 'vertical-step' : ''}`} key={`${s.edgeId}-${i}`}><i>{i+1}</i><div className="segment-content"><strong>{instructionContent(s.instruction, s.pathType)}</strong><small>{s.indoor?'실내':'실외'} · {s.pathType} · {Math.round(s.estimatedSeconds)}초</small></div></li>)}</ol>
+          {route && <><div className="route-summary">
+            <strong>약 {Math.max(1, Math.ceil(route.estimatedSeconds / 60))}분</strong>
+            <span>{Math.round(route.totalDistanceMeters)}m</span>
+            <span>실내 {Math.round(route.indoorRatio * 100)}%</span>
+          </div>
+            {!hasDefaultRoute && <p className="field-help">도착 건물의 1층 입구를 거치는 기본 경로를 찾을 수 없습니다.</p>}
+            <ol className="segment-list">{route.segments.map((s,i)=><li className={`${isLandmarkInstruction(s.instruction) ? 'landmark-step' : ''} ${s.pathType === 'ELEVATOR' || s.pathType === 'STAIRS' ? 'vertical-step' : ''}`} key={`${s.edgeId}-${i}`}><i>{i+1}</i><div className="segment-content"><strong>{instructionContent(s.instruction, s.pathType)}</strong></div></li>)}</ol>
             <p className="arrival-message">{endPlace.name} {floorLabel(endFloor)}에 도착했습니다.</p></>}
         </aside></section>
       <section className="quick-places" id="places"><div><span className="eyebrow">QUICK ACCESS</span><h2>자주 찾는 장소</h2></div><div className="place-chips">{quickPlaces.map(p=><button onClick={()=>{setShowAllPins(true);setEnd(p.id);setEndFloor(1)}} key={p.id}><span>{p.name[0]}</span><b>{p.name}</b><small>{p.detail}</small></button>)}</div></section>

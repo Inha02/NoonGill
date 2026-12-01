@@ -14,6 +14,7 @@ import static com.inha.noongill.map.MapDtos.*;
 @RequiredArgsConstructor
 public class GraphService {
     private static final double ELEVATOR_BOARDING_SECONDS = 30;
+    private static final double STAIR_ROUTE_PENALTY_SECONDS = 45;
     private static final double VERTICAL_DIRECTION_CHANGE_PENALTY = 180;
 
     private final RouteNodeRepository nodeRepository;
@@ -590,8 +591,9 @@ public class GraphService {
         double duration = duration(edge);
         if (type == RouteType.ACCESSIBLE && (!edge.isWheelchairAccessible() || edge.getStairCount() > 0))
             return Double.POSITIVE_INFINITY;
-        if (type == RouteType.RAIN_FREE) return duration + duration * edge.getRainExposure() * 5;
-        return duration;
+        double rainPenalty = type == RouteType.RAIN_FREE ? duration * edge.getRainExposure() * 5 : 0;
+        double stairPenalty = edge.getPathType() == RouteEdge.PathType.STAIRS ? STAIR_ROUTE_PENALTY_SECONDS : 0;
+        return duration + rainPenalty + stairPenalty;
     }
     private double duration(RouteEdge edge) {
         if (edge.getPathType() == RouteEdge.PathType.ELEVATOR

@@ -12,6 +12,22 @@ import static org.mockito.Mockito.*;
 
 class AutomaticVerticalConnectionsTest {
     @Test
+    void elevatorIsPreferredOverNearbyStairsWithoutInflatingDisplayedTime() {
+        Building building = building();
+        RouteNode stairs = new RouteNode("계단", 37.54, 126.96, 1, RouteNode.NodeType.STAIRS, building);
+        RouteNode elevator = new RouteNode("엘리베이터", 37.54, 126.96, 1, RouteNode.NodeType.ELEVATOR, building);
+        stairs.setId(1L);
+        elevator.setId(2L);
+        GraphService graph = graphWith(stairs, elevator);
+
+        for (var type : List.of(FASTEST, MapDtos.RouteType.RAIN_FREE, MapDtos.RouteType.DEFAULT)) {
+            var route = graph.routeBetweenBuildingFloors(10, 1, 10, 2, type);
+            assertEquals(RouteEdge.PathType.ELEVATOR, route.segments().getFirst().pathType());
+            assertEquals(50, route.estimatedSeconds());
+        }
+    }
+
+    @Test
     void defaultRouteUsesFirstFloorEntranceBeforeHeadingUpstairs() {
         Building building = building();
         RouteNode start = new RouteNode("정문", 37.548, 126.96, 1, RouteNode.NodeType.OUTDOOR, null);
