@@ -144,6 +144,7 @@ function RoutePage() {
           start={startPlace} end={endPlace} routePoints={route?.points}/>
           <div className="map-legend"><span><i className="indoor"/> 선택한 경로</span></div></div></div>
         <aside className="result-card"><div className="result-header"><div>
+          <h2>{startPlace.name} {floorLabel(startFloor)} <span>→</span> {endPlace.name} {floorLabel(endFloor)}</h2>
           {route && <div className="route-option-row"><select className="route-option-select" aria-label="추천 경로" value={selectedRoute}
             onChange={event => setSelectedRoute(Number(event.target.value))}>
             {routes.map((option, index) => <option value={index} key={index}>
@@ -159,7 +160,6 @@ function RoutePage() {
               <span>실내 {Math.round(route.indoorRatio * 100)}%</span>
             </div>
           </div>}
-          <h2>{startPlace.name} {floorLabel(startFloor)} <span>→</span> {endPlace.name} {floorLabel(endFloor)}</h2>
         </div></div>
           {error && <p className="route-error">{error}</p>}
           {route && <>
