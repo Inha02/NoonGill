@@ -75,7 +75,7 @@ public class AdminMapService {
                 edge.setPathType(change.pathType());
                 edge.setDistanceMeters(change.distanceMeters());
                 edge.setDurationSeconds(change.durationSeconds());
-                edge.setCustomDuration(change.customDuration());
+                edge.setCustomDuration(Boolean.TRUE.equals(change.customDuration()));
                 edge.setIndoor(change.indoor());
                 edge.setRainExposure(change.rainExposure());
                 edge.setStairCount(change.stairCount());

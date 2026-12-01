@@ -47,7 +47,7 @@ public final class MapDtos {
                              @PositiveOrZero double durationSeconds, boolean indoor,
                              @DecimalMin("0.0") @DecimalMax("1.0") double rainExposure,
                              @PositiveOrZero int stairCount, boolean wheelchairAccessible,
-                             boolean bidirectional, List<@NotNull Integer> connectionFloors, boolean customDuration) {}
+                             boolean bidirectional, List<@NotNull Integer> connectionFloors, Boolean customDuration) {}
     public record MapChangesRequest(List<@Valid BuildingChange> buildings,
                                     List<@Valid NodeChange> nodes, List<@Valid EdgeChange> edges,
                                     List<Long> deletedBuildingIds, List<Long> deletedNodeIds,

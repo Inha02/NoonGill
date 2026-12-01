@@ -152,7 +152,7 @@ export default function AdminMapEditor() {
       distanceMeters: Math.round(distance), durationSeconds: Math.round(distance * 1.5),
       indoor: sameBuilding || connectingBuildings, rainExposure: sameBuilding || connectingBuildings ? 0 : 1,
       stairCount: 0, wheelchairAccessible: true, bidirectional: true,
-      connectionFloors: [],
+      connectionFloors: [], customDuration: false,
     }
     setData(current => ({ ...current, edges: [...current.edges, edge] }))
     selectedRef.current = []
