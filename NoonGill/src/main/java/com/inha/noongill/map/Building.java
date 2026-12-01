@@ -19,6 +19,23 @@ public class Building {
     @Column(nullable = false, columnDefinition = "integer default 0")
     private int basementFloorCount = 0;
 
+    public boolean hasMyeongshinFloorLayout() {
+        return "명신관".equals(name);
+    }
+
+    public int firstAboveGroundFloor() {
+        return hasMyeongshinFloorLayout() ? 2 : 1;
+    }
+
+    public int highestAboveGroundFloor() {
+        return hasMyeongshinFloorLayout() ? 7 : floorCount;
+    }
+
+    public int lowestFloor() {
+        return !hasMyeongshinFloorLayout() && basementFloorCount > 0
+                ? -basementFloorCount : firstAboveGroundFloor();
+    }
+
     public Building(String name, String detail, double latitude, double longitude) {
         this.name = name;
         this.detail = detail;

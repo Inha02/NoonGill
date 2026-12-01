@@ -12,6 +12,31 @@ import static org.mockito.Mockito.*;
 
 class AutomaticVerticalConnectionsTest {
     @Test
+    void nearbyElevatorAndStairsTransferDirectlyOnSharedFloor() {
+        Building building = building();
+        building.setFloorCount(7);
+        RouteNode elevator = new RouteNode("엘리베이터", 37.54, 126.96, null,
+                RouteNode.NodeType.ELEVATOR, building);
+        elevator.setId(1L);
+        elevator.setServedFromFloor(2);
+        elevator.setServedToFloor(6);
+        RouteNode stairs = new RouteNode("계단", 37.54002, 126.96, null, RouteNode.NodeType.STAIRS, building);
+        stairs.setId(2L);
+        stairs.setServedFromFloor(6);
+        stairs.setServedToFloor(7);
+        GraphService graph = graphWith(elevator, stairs);
+
+        var route = graph.routeBetweenBuildingFloors(10, 2, 10, 7, FASTEST);
+        assertEquals(List.of(RouteEdge.PathType.ELEVATOR, RouteEdge.PathType.CORRIDOR, RouteEdge.PathType.STAIRS),
+                route.segments().stream().map(MapDtos.RouteSegmentResponse::pathType).toList());
+
+        stairs.setServedFromFloor(2);
+        graph.reload();
+        var directRoute = graph.routeBetweenBuildingFloors(10, 2, 10, 7, FASTEST);
+        assertTrue(directRoute.segments().stream().allMatch(segment -> segment.pathType() == RouteEdge.PathType.STAIRS));
+    }
+
+    @Test
     void elevatorConnectsOnlyFloorsInItsConfiguredRange() {
         RouteNode elevator = new RouteNode("엘리베이터", 37.54, 126.96, null,
                 RouteNode.NodeType.ELEVATOR, building());

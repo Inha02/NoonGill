@@ -8,6 +8,7 @@ export type Building = {
   longitude: number
   floorCount: number
   basementFloorCount: number
+  firstFloor?: number
 }
 
 export async function getBuildings() {

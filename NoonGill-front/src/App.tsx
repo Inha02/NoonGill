@@ -8,13 +8,14 @@ import { searchRoutes, type RouteResult } from './api/routeApi'
 const quickPlaceNames = ['1캠퍼스 정문', '2캠퍼스 정문', '중앙도서관', '명신관']
 
 function buildingFloors(building: Building) {
+  const firstFloor = building.firstFloor ?? 1
   const basements = Array.from(
     { length: Math.max(0, building.basementFloorCount ?? 0) },
     (_, index) => -(building.basementFloorCount ?? 0) + index,
   )
   const aboveGround = Array.from(
-    { length: Math.max(1, building.floorCount ?? 1) },
-    (_, index) => index + 1,
+    { length: Math.max(1, (building.floorCount ?? firstFloor) - firstFloor + 1) },
+    (_, index) => index + firstFloor,
   )
   return [...basements, ...aboveGround]
 }
@@ -101,10 +102,10 @@ function RoutePage() {
     .map(name => places.find(place => place.name === name))
     .filter((place): place is Building => place !== undefined), [places])
   useEffect(() => {
-    if (startPlace && !buildingFloors(startPlace).includes(startFloor)) setStartFloor(1)
+    if (startPlace && !buildingFloors(startPlace).includes(startFloor)) setStartFloor(startPlace.firstFloor ?? 1)
   }, [startPlace, startFloor])
   useEffect(() => {
-    if (endPlace && !buildingFloors(endPlace).includes(endFloor)) setEndFloor(1)
+    if (endPlace && !buildingFloors(endPlace).includes(endFloor)) setEndFloor(endPlace.firstFloor ?? 1)
   }, [endPlace, endFloor])
   const findRoute = async () => {
     if (!startPlace || !endPlace) return
@@ -131,11 +132,11 @@ function RoutePage() {
       <section className="route-panel" id="route"><div className="route-panel-heading"><div><span className="eyebrow">Sookmyung&apos;s Way</span><h1>어디로 갈까요?</h1></div></div>
         <div className="route-controls"><div className="place-fields">
           <label><span className="dot start-dot"/><span><small>출발</small><span className="location-selects">
-            <select aria-label="출발 건물" value={start} onChange={e=>{setStart(Number(e.target.value));setStartFloor(1)}}>{places.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select>
+            <select aria-label="출발 건물" value={start} onChange={e=>{const id=Number(e.target.value);setStart(id);setStartFloor(places.find(p=>p.id===id)?.firstFloor ?? 1)}}>{places.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select>
             <select aria-label="출발 층" className="floor-select" value={startFloor} onChange={e=>setStartFloor(Number(e.target.value))}>{buildingFloors(startPlace).map(floor=><option value={floor} key={floor}>{floorLabel(floor)}</option>)}</select>
           </span></span></label>
           <div className="field-line"/><label><span className="dot end-dot"/><span><small>도착</small><span className="location-selects">
-            <select aria-label="도착 건물" value={end} onChange={e=>{setEnd(Number(e.target.value));setEndFloor(1)}}>{places.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select>
+            <select aria-label="도착 건물" value={end} onChange={e=>{const id=Number(e.target.value);setEnd(id);setEndFloor(places.find(p=>p.id===id)?.firstFloor ?? 1)}}>{places.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select>
             <select aria-label="도착 층" className="floor-select" value={endFloor} onChange={e=>setEndFloor(Number(e.target.value))}>{buildingFloors(endPlace).map(floor=><option value={floor} key={floor}>{floorLabel(floor)}</option>)}</select>
           </span></span></label>
           <button className="swap-button" onClick={()=>{setStart(end);setStartFloor(endFloor);setEnd(start);setEndFloor(startFloor)}}>⇅</button></div>
@@ -171,7 +172,7 @@ function RoutePage() {
             <ol className="segment-list">{route.segments.map((s,i)=><li className={`${isLandmarkInstruction(s.instruction) ? 'landmark-step' : ''} ${s.pathType === 'ELEVATOR' || s.pathType === 'STAIRS' ? 'vertical-step' : ''}`} key={`${s.edgeId}-${i}`}><i>{i+1}</i><div className="segment-content"><strong>{instructionContent(s.instruction, s.pathType)}</strong></div></li>)}</ol>
             <p className="arrival-message">{searched.end.name} {floorLabel(searched.endFloor)}에 도착했습니다.</p></>}
         </aside></section>
-      <section className="quick-places" id="places"><div><span className="eyebrow">QUICK ACCESS</span><h2>자주 찾는 장소</h2></div><div className="place-chips">{quickPlaces.map(p=><button onClick={()=>{setEnd(p.id);setEndFloor(1)}} key={p.id}><span>{p.name[0]}</span><b>{p.name}</b><small>{p.detail}</small></button>)}</div></section>
+      <section className="quick-places" id="places"><div><span className="eyebrow">QUICK ACCESS</span><h2>자주 찾는 장소</h2></div><div className="place-chips">{quickPlaces.map(p=><button onClick={()=>{setEnd(p.id);setEndFloor(p.firstFloor ?? 1)}} key={p.id}><span>{p.name[0]}</span><b>{p.name}</b><small>{p.detail}</small></button>)}</div></section>
     </main><footer><strong>눈길</strong><span>네이버 지도는 배경과 경로 시각화에만 사용합니다.</span><small>실제 통행 가능 여부를 확인해 주세요.</small></footer>
   </div>
 }

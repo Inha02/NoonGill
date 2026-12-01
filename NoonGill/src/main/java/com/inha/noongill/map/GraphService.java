@@ -15,6 +15,7 @@ import static com.inha.noongill.map.MapDtos.*;
 public class GraphService {
     private static final double ELEVATOR_BOARDING_SECONDS = 30;
     private static final double STAIR_ROUTE_PENALTY_SECONDS = 45;
+    private static final double MAX_VERTICAL_TRANSFER_METERS = 3;
     private static final double VERTICAL_DIRECTION_CHANGE_PENALTY = 180;
 
     private final RouteNodeRepository nodeRepository;
@@ -25,7 +26,7 @@ public class GraphService {
     public record Graph(Map<Long, RouteNode> nodes, Map<Long, RouteEdge> edges, Map<Long, List<Arc>> adjacency) {}
     private enum VerticalDirection { NONE, UP, DOWN }
     private record RouteState(long nodeId, VerticalDirection lastVerticalDirection,
-                              boolean ridingElevator) {}
+                              boolean ridingElevator, int verticalModes) {}
     private record QueueEntry(RouteState state, double cost) {}
     private record Previous(RouteState state, long edgeId) {}
     private record DistancePath(List<Long> nodes, List<Arc> arcs, double meters) {}
@@ -34,6 +35,10 @@ public class GraphService {
     public void reload() {
         Map<Long, RouteNode> nodes = new HashMap<>();
         nodeRepository.findAllActive().stream().filter(node -> !node.isVirtualNode())
+                .filter(node -> node.getBuilding() == null || !node.getBuilding().hasMyeongshinFloorLayout()
+                        || node.getFloor() == null
+                        || (node.getFloor() >= node.getBuilding().firstAboveGroundFloor()
+                            && node.getFloor() <= node.getBuilding().highestAboveGroundFloor()))
                 .forEach(node -> nodes.put(node.getId(), node));
         Map<Long, RouteEdge> edges = new HashMap<>();
         Map<Long, List<Arc>> adjacency = new HashMap<>();
@@ -60,7 +65,7 @@ public class GraphService {
         for (List<RouteNode> buildingNodes : byBuilding.values()) {
             Building building = buildingNodes.getFirst().getBuilding();
             SortedSet<Integer> floors = new TreeSet<>();
-            for (int floor = -building.getBasementFloorCount(); floor <= building.getFloorCount(); floor++) {
+            for (int floor = building.lowestFloor(); floor <= building.highestAboveGroundFloor(); floor++) {
                 if (floor != 0) floors.add(floor);
             }
             Map<Integer, List<RouteNode>> landings = new HashMap<>();
@@ -115,6 +120,24 @@ public class GraphService {
                     previous = landing;
                 }
             }
+            for (List<RouteNode> floorLandings : landings.values()) {
+                for (RouteNode elevator : floorLandings) {
+                    if (elevator.getNodeType() != RouteNode.NodeType.ELEVATOR) continue;
+                    RouteNode stairs = nearestLanding(elevator, floorLandings, RouteNode.NodeType.STAIRS);
+                    if (stairs == null || horizontalDistance(elevator, stairs) > MAX_VERTICAL_TRANSFER_METERS
+                            || nearestLanding(stairs, floorLandings, RouteNode.NodeType.ELEVATOR) != elevator) continue;
+                    boolean explicitlyConnected = edges.values().stream().anyMatch(edge ->
+                            (edge.getStartNode().getId().equals(elevator.getId())
+                                        && edge.getEndNode().getId().equals(stairs.getId()))
+                                    || (edge.getStartNode().getId().equals(stairs.getId())
+                                        && edge.getEndNode().getId().equals(elevator.getId())));
+                    if (explicitlyConnected) continue;
+                    RouteEdge transfer = new RouteEdge(elevator, stairs, RouteEdge.PathType.CORRIDOR,
+                            Math.max(1, horizontalDistance(elevator, stairs)), 0, true, 0, 0, true);
+                    transfer.setId(nextEdgeId--);
+                    addGraphEdge(edges, adjacency, transfer);
+                }
+            }
             for (RouteNode node : buildingNodes) {
                 if (isVerticalNode(node)) continue;
                 EnumSet<RouteNode.NodeType> linkedTypes = EnumSet.noneOf(RouteNode.NodeType.class);
@@ -136,6 +159,12 @@ public class GraphService {
 
     private boolean isVerticalNode(RouteNode node) {
         return node.getNodeType() == RouteNode.NodeType.STAIRS || node.getNodeType() == RouteNode.NodeType.ELEVATOR;
+    }
+
+    private RouteNode nearestLanding(RouteNode from, List<RouteNode> landings, RouteNode.NodeType type) {
+        return landings.stream().filter(landing -> landing.getNodeType() == type)
+                .min(Comparator.comparingDouble(landing -> horizontalDistance(from, landing)))
+                .orElse(null);
     }
 
     private double horizontalDistance(RouteNode from, RouteNode to) {
@@ -167,9 +196,11 @@ public class GraphService {
                                 Predicate<Arc> canTraverse) {
         Map<RouteState, Double> distance = new HashMap<>();
         Map<RouteState, Previous> previous = new HashMap<>();
-        PriorityQueue<QueueEntry> queue = new PriorityQueue<>(Comparator.comparingDouble(QueueEntry::cost));
+        PriorityQueue<QueueEntry> queue = new PriorityQueue<>(Comparator
+                .<QueueEntry>comparingInt(entry -> entry.state().verticalModes() == 3 ? 1 : 0)
+                .thenComparingDouble(QueueEntry::cost));
         sources.forEach(id -> {
-            RouteState state = new RouteState(id, VerticalDirection.NONE, false);
+            RouteState state = new RouteState(id, VerticalDirection.NONE, false, 0);
             distance.put(state, 0d);
             queue.add(new QueueEntry(state, 0));
         });
@@ -196,7 +227,7 @@ public class GraphService {
                         arc.to(),
                         nextDirection == VerticalDirection.NONE
                                 ? currentState.lastVerticalDirection() : nextDirection,
-                        elevator);
+                        elevator, currentState.verticalModes() | verticalMode(arc));
                 double candidate = current.cost() + weight(arc.edge(), type)
                         + boardingSeconds + directionChangePenalty;
                 if (candidate < distance.getOrDefault(nextState, Double.POSITIVE_INFINITY)) {
@@ -255,31 +286,70 @@ public class GraphService {
         Graph snapshot = graph.get();
         RouteResponse fastest = route(snapshot, sources, destinations, RouteType.FASTEST);
         RouteResponse indoor = route(snapshot, sources, destinations, RouteType.RAIN_FREE);
+        boolean needsTransfer = usesBothVerticalModes(fastest);
         List<RouteResponse> results = new ArrayList<>();
         if (destinationBuildingId != null) {
-            defaultRoute(snapshot, sources, destinations, destinationBuildingId, destinationFloor)
-                    .ifPresent(results::add);
+            Optional<RouteResponse> standard = defaultRoute(snapshot, sources, destinations, destinationBuildingId,
+                    destinationFloor, arc -> verticalMode(arc) != 2);
+            Optional<RouteResponse> stairs = defaultRoute(snapshot, sources, destinations, destinationBuildingId,
+                    destinationFloor, arc -> verticalMode(arc) != 1);
+            Optional<RouteResponse> preferred = java.util.stream.Stream.concat(standard.stream(), stairs.stream())
+                    .min(Comparator.comparingDouble(this::defaultRouteCost));
+            if (preferred.isEmpty() && needsTransfer) {
+                preferred = defaultRoute(snapshot, sources, destinations, destinationBuildingId, destinationFloor, arc -> true);
+            }
+            preferred.ifPresent(results::add);
         }
         results.add(fastest);
         results.add(indoor);
         Set<List<Long>> shown = new HashSet<>();
         results.forEach(result -> shown.add(routeNodes(result)));
-        int limit = results.size() + 3;
+        List<DistancePath> alternatives = new ArrayList<>();
+        if (needsTransfer) {
+            alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> true));
+        } else {
+            alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> verticalMode(arc) != 2));
+            alternatives.addAll(distanceAlternatives(snapshot, sources, destinations, shown, arc -> verticalMode(arc) != 1));
+        }
+        alternatives.stream().sorted(Comparator.comparingDouble(DistancePath::meters))
+                .filter(path -> shown.add(path.nodes())).limit(3)
+                .map(path -> describeRoute(snapshot, RouteType.FASTEST, path.nodes(),
+                        path.arcs().stream().map(arc -> arc.edge().getId()).toList()))
+                .forEach(results::add);
+        return results;
+    }
+
+    private int verticalMode(Arc arc) {
+        return switch (arc.edge().getPathType()) {
+            case ELEVATOR -> 1;
+            case STAIRS -> 2;
+            default -> 0;
+        };
+    }
+
+    private boolean usesBothVerticalModes(RouteResponse route) {
+        return route.segments().stream().anyMatch(segment -> segment.pathType() == RouteEdge.PathType.ELEVATOR)
+                && route.segments().stream().anyMatch(segment -> segment.pathType() == RouteEdge.PathType.STAIRS);
+    }
+
+    private List<DistancePath> distanceAlternatives(Graph snapshot, Set<Long> sources, Set<Long> destinations,
+                                                    Set<List<Long>> existing, Predicate<Arc> canTraverse) {
+        Set<List<Long>> shown = new HashSet<>(existing);
+        List<DistancePath> results = new ArrayList<>();
         List<DistancePath> explored = new ArrayList<>();
         PriorityQueue<DistancePath> candidates = new PriorityQueue<>(Comparator.comparingDouble(DistancePath::meters));
         Set<List<Arc>> queued = new HashSet<>();
-        DistancePath next = shortestDistance(snapshot, sources, destinations, Set.of(), Set.of());
+        DistancePath next = shortestDistance(snapshot, sources, destinations, Set.of(), Set.of(), canTraverse);
         // Yen's algorithm keeps candidates from earlier deviations and emits paths by distance.
-        while (next != null && results.size() < limit) {
+        while (next != null && results.size() < 3) {
             explored.add(next);
             if (shown.add(next.nodes())) {
-                results.add(describeRoute(snapshot, RouteType.FASTEST, next.nodes(),
-                        next.arcs().stream().map(arc -> arc.edge().getId()).toList()));
+                results.add(next);
             }
-            if (results.size() == limit) break;
+            if (results.size() == 3) break;
             Set<Long> unusedSources = new HashSet<>(sources);
             explored.forEach(path -> unusedSources.remove(path.nodes().getFirst()));
-            queuePath(shortestDistance(snapshot, unusedSources, destinations, Set.of(), Set.of()), candidates, queued);
+            queuePath(shortestDistance(snapshot, unusedSources, destinations, Set.of(), Set.of(), canTraverse), candidates, queued);
             Set<Long> blocked = new HashSet<>();
             double prefixMeters = 0;
             for (int i = 0; i < next.arcs().size(); i++) {
@@ -290,7 +360,7 @@ public class GraphService {
                     if (path.arcs().size() > i && path.nodes().getFirst().equals(next.nodes().getFirst())
                             && path.arcs().subList(0, i).equals(prefix)) excluded.add(path.arcs().get(i));
                 }
-                DistancePath suffix = shortestDistance(snapshot, Set.of(spur), destinations, blocked, excluded);
+                DistancePath suffix = shortestDistance(snapshot, Set.of(spur), destinations, blocked, excluded, canTraverse);
                 if (suffix != null) {
                     List<Arc> arcs = new ArrayList<>(prefix);
                     arcs.addAll(suffix.arcs());
@@ -307,13 +377,14 @@ public class GraphService {
     }
 
     private Optional<RouteResponse> defaultRoute(Graph snapshot, Set<Long> sources, Set<Long> destinations,
-                                                  long buildingId, Integer destinationFloor) {
+                                                  long buildingId, Integer destinationFloor, Predicate<Arc> canTraverse) {
         Set<Long> buildingPoints = new HashSet<>();
         List<Long> entrances = new ArrayList<>();
         for (RouteNode node : snapshot.nodes().values()) {
             if (node.getBuilding() == null || node.getBuilding().getId() != buildingId) continue;
             buildingPoints.add(node.getId());
-            if (Objects.equals(node.getFloor(), 1) && node.getNodeType() == RouteNode.NodeType.ENTRANCE) {
+            if (Objects.equals(node.getFloor(), node.getBuilding().firstAboveGroundFloor())
+                    && node.getNodeType() == RouteNode.NodeType.ENTRANCE) {
                 entrances.add(node.getId());
             }
         }
@@ -322,19 +393,25 @@ public class GraphService {
         for (long entrance : entrances) {
             try {
                 RouteResponse approach = route(snapshot, sources, Set.of(entrance), RouteType.DEFAULT,
-                        arc -> startsInside || arc.to() == entrance || !buildingPoints.contains(arc.to()));
+                        arc -> canTraverse.test(arc)
+                                && (startsInside || arc.to() == entrance || !buildingPoints.contains(arc.to())));
                 RouteResponse candidate = approach;
-                if (destinationFloor != null && destinationFloor != 1) {
+                if (destinationFloor != null && !Objects.equals(destinationFloor, snapshot.nodes().get(entrance).getFloor())) {
                     RouteResponse inside = route(snapshot, Set.of(entrance), destinations, RouteType.DEFAULT,
-                            arc -> buildingPoints.contains(arc.to()) && arc.edge().isIndoor());
+                            arc -> canTraverse.test(arc) && buildingPoints.contains(arc.to()) && arc.edge().isIndoor());
                     candidate = joinDefaultRoute(approach, inside);
                 }
-                if (best == null || candidate.estimatedSeconds() < best.estimatedSeconds()) best = candidate;
+                if (best == null || defaultRouteCost(candidate) < defaultRouteCost(best)) best = candidate;
             } catch (IllegalStateException ignored) {
                 // This entrance cannot serve the requested route.
             }
         }
         return Optional.ofNullable(best);
+    }
+
+    private double defaultRouteCost(RouteResponse route) {
+        long stairs = route.segments().stream().filter(segment -> segment.pathType() == RouteEdge.PathType.STAIRS).count();
+        return route.estimatedSeconds() + stairs * STAIR_ROUTE_PENALTY_SECONDS;
     }
 
     private RouteResponse joinDefaultRoute(RouteResponse approach, RouteResponse inside) {
@@ -358,7 +435,7 @@ public class GraphService {
     }
 
     private DistancePath shortestDistance(Graph snapshot, Set<Long> starts, Set<Long> ends,
-                                          Set<Long> blocked, Set<Arc> excluded) {
+                                          Set<Long> blocked, Set<Arc> excluded, Predicate<Arc> canTraverse) {
         Map<Long, Double> distances = new HashMap<>();
         Map<Long, Arc> previous = new HashMap<>();
         PriorityQueue<DistanceEntry> queue = new PriorityQueue<>(Comparator.comparingDouble(DistanceEntry::meters));
@@ -380,7 +457,7 @@ public class GraphService {
                 return new DistancePath(nodes, arcs, entry.meters());
             }
             for (Arc arc : snapshot.adjacency().getOrDefault(entry.node(), List.of())) {
-                if (blocked.contains(arc.to()) || excluded.contains(arc)) continue;
+                if (blocked.contains(arc.to()) || excluded.contains(arc) || !canTraverse.test(arc)) continue;
                 double meters = entry.meters() + arc.edge().getDistanceMeters();
                 if (meters < distances.getOrDefault(arc.to(), Double.POSITIVE_INFINITY)) {
                     distances.put(arc.to(), meters);
@@ -520,7 +597,7 @@ public class GraphService {
                         approach.edgeId(),
                         approach.fromNodeId(),
                         segment.toNodeId(),
-                        entranceNode.getName() + "를 통해 들어가세요.",
+                        qualifiedNodeName(entranceNode) + "를 통해 들어가세요.",
                         approach.distanceMeters() + segment.distanceMeters(),
                         approach.estimatedSeconds() + segment.estimatedSeconds(),
                         approach.pathType(),
@@ -626,21 +703,29 @@ public class GraphService {
     private String instruction(RouteEdge edge, RouteNode source, RouteNode destination) {
         if (edge.getId() < 0 && edge.getPathType() == RouteEdge.PathType.CORRIDOR) {
             if (!source.isVirtualNode() && destination.isVirtualNode()) {
-                return source.getName() + "(으)로 들어가세요.";
+                return qualifiedNodeName(source) + "(으)로 들어가세요.";
             }
             if (source.isVirtualNode() && !destination.isVirtualNode()) {
-                return destination.getName() + " 방향으로 이동하세요.";
+                return qualifiedNodeName(destination) + " 방향으로 이동하세요.";
             }
         }
         return switch (edge.getPathType()) {
             case STAIRS -> floorLabel(destination.getFloor()) + "으로 계단을 이용하세요.";
             case ELEVATOR -> floorLabel(destination.getFloor()) + "으로 엘리베이터를 이용하세요.";
             case BUILDING_CONNECTION -> buildingConnectionInstruction(source, destination);
-            case CORRIDOR -> source.getName() + " → " + destination.getName();
+            case CORRIDOR -> qualifiedNodeName(source) + " → " + qualifiedNodeName(destination);
             case COVERED_PATH -> "지붕이 있는 통로를 따라 이동하세요.";
-            case ENTRANCE -> destination.getName() + "(으)로 들어가세요.";
-            default -> destination.getName() + " 방향으로 이동하세요.";
+            case ENTRANCE -> qualifiedNodeName(destination) + "(으)로 들어가세요.";
+            default -> qualifiedNodeName(destination) + " 방향으로 이동하세요.";
         };
+    }
+
+    private String qualifiedNodeName(RouteNode node) {
+        String name = node.getName();
+        if (node.getBuilding() == null) return name;
+        String buildingName = node.getBuilding().getName();
+        return name.equals(buildingName) || name.startsWith(buildingName + " ")
+                ? name : buildingName + " " + name;
     }
     private String buildingConnectionInstruction(RouteNode source, RouteNode destination) {
         if (source.getBuilding() == null || destination.getBuilding() == null) {

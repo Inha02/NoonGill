@@ -21,12 +21,14 @@ function FloorPicker({ data, value, onChange, label }: {
   data: MapData; value: FloorFilter; onChange: (value: FloorFilter) => void; label: string
 }) {
   const building = data.buildings.find(item => String(item.id) === value.building)
+  const firstFloor = building?.firstFloor ?? 1
   const floors = new Set<number>()
   for (let floor = -(building?.basementFloorCount ?? 0); floor <= (building?.floorCount ?? 0); floor++) {
-    if (floor !== 0) floors.add(floor)
+    if (floor < 0 || floor >= firstFloor) floors.add(floor)
   }
   for (const node of data.nodes) {
-    if (!node.virtualNode && node.floor != null && buildingMatches(node, value.building)) floors.add(node.floor)
+    if (!node.virtualNode && node.floor != null && buildingMatches(node, value.building)
+      && (firstFloor === 1 || (node.floor >= firstFloor && node.floor <= (building?.floorCount ?? 0)))) floors.add(node.floor)
   }
   return <div className="admin-floor-picker">
     <label>{label} 건물<select value={value.building}
@@ -237,9 +239,10 @@ export default function AdminMapEditor() {
     }
   }, [mode, selectedNodeId])
   const verticalBuilding = data.buildings.find(building => building.id === selectedNode?.buildingId)
+  const verticalFirstFloor = verticalBuilding?.firstFloor ?? 1
   const verticalFloors = verticalBuilding ? [
     ...Array.from({ length: verticalBuilding.basementFloorCount ?? 0 }, (_, i) => i - verticalBuilding.basementFloorCount),
-    ...Array.from({ length: verticalBuilding.floorCount }, (_, i) => i + 1),
+    ...Array.from({ length: Math.max(0, verticalBuilding.floorCount - verticalFirstFloor + 1) }, (_, i) => i + verticalFirstFloor),
   ] : []
   const selectedBuilding = data.buildings.find(building => building.id === selectedBuildingId)
   const selectedEdge = data.edges.find(edge => edge.id === selectedEdgeId)
@@ -421,10 +424,12 @@ export default function AdminMapEditor() {
             onChange={e => updateBuilding({ name: e.target.value })}/></label>
           <label>설명<input value={selectedBuilding.detail}
             onChange={e => updateBuilding({ detail: e.target.value })}/></label>
+          {(selectedBuilding.firstFloor ?? 1) > 1 ? <small>{selectedBuilding.firstFloor}~{selectedBuilding.floorCount}층</small> : <>
           <label>지상 층수 (0 = 미등록)<input type="number" min="0" value={selectedBuilding.floorCount}
             onChange={e => updateBuilding({ floorCount: Math.max(0, Number(e.target.value) || 0) })}/></label>
           <label>지하 층수<input type="number" min="0" value={selectedBuilding.basementFloorCount ?? 0}
             onChange={e => updateBuilding({ basementFloorCount: Math.max(0, Number(e.target.value) || 0) })}/></label>
+          </>}
           <small>{selectedBuilding.latitude.toFixed(7)}, {selectedBuilding.longitude.toFixed(7)}</small>
         </div> : selectedNode && mode !== 'ADD_EDGE' ? <div className="property-form" ref={nodePropertiesRef}>
           <h3>노드 정보</h3>
@@ -446,7 +451,13 @@ export default function AdminMapEditor() {
             buildingId: e.target.value ? Number(e.target.value) : null, servedFromFloor: null, servedToFloor: null,
           })}>
             <option value="">없음</option>{data.buildings.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}</select></label>
-          <label>층<input type="number" value={selectedNode.floor ?? ''} onChange={e => updateNode({ floor: e.target.value ? Number(e.target.value) : null })}/></label>
+          {verticalFirstFloor > 1 ? <label>층<select value={selectedNode.floor ?? ''}
+            onChange={e => updateNode({ floor: e.target.value ? Number(e.target.value) : null })}>
+            <option value="">층 미지정</option>
+            {selectedNode.floor != null && !verticalFloors.includes(selectedNode.floor) &&
+              <option value={selectedNode.floor} disabled>{floorName(selectedNode.floor)} (기존 값)</option>}
+            {verticalFloors.map(floor => <option key={floor} value={floor}>{floorName(floor)}</option>)}
+          </select></label> : <label>층<input type="number" value={selectedNode.floor ?? ''} onChange={e => updateNode({ floor: e.target.value ? Number(e.target.value) : null })}/></label>}
           {(selectedNode.nodeType === 'STAIRS' || selectedNode.nodeType === 'ELEVATOR') && <>
             <div className="edge-number-grid">
               <label>이동 시작층<select value={selectedNode.servedFromFloor ?? ''} disabled={!verticalFloors.length}

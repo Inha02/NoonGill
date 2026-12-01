@@ -10,7 +10,7 @@ public final class MapDtos {
     public enum LocationType { POINT, BUILDING, NODE }
 
     public record BuildingResponse(long id, String name, String detail, double latitude, double longitude,
-                                   int floorCount, int basementFloorCount) {}
+                                   int floorCount, int basementFloorCount, int firstFloor) {}
     public record NodeResponse(long id, String name, double latitude, double longitude, Integer floor,
                                RouteNode.NodeType nodeType, Long buildingId, Double indoorX, Double indoorY,
                                boolean virtualNode, Integer servedFromFloor, Integer servedToFloor) {}
