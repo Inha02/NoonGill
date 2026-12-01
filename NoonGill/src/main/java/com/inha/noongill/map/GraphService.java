@@ -31,11 +31,11 @@ public class GraphService {
     private record QueueEntry(RouteState state, double cost) {}
     private record Previous(RouteState state, long edgeId) {}
     private record DistancePath(List<Long> nodes, List<Arc> arcs, double meters) {}
-    private record DistanceEntry(long node, int hops, double meters) {}
+    private record DistanceEntry(long node, double meters) {}
     private static final Comparator<DistanceEntry> ALTERNATIVE_STEP_ORDER =
-            Comparator.comparingInt(DistanceEntry::hops).thenComparingDouble(DistanceEntry::meters);
+            Comparator.comparingDouble(DistanceEntry::meters);
     private static final Comparator<DistancePath> ALTERNATIVE_PATH_ORDER =
-            Comparator.<DistancePath>comparingInt(path -> path.arcs().size()).thenComparingDouble(DistancePath::meters);
+            Comparator.comparingDouble(DistancePath::meters);
     @PostConstruct
     public void reload() {
         Map<Long, RouteNode> nodes = new HashMap<>();
@@ -451,7 +451,7 @@ public class GraphService {
         Map<Long, Arc> previous = new HashMap<>();
         PriorityQueue<DistanceEntry> queue = new PriorityQueue<>(ALTERNATIVE_STEP_ORDER);
         for (long start : starts) {
-            DistanceEntry initial = new DistanceEntry(start, 0, 0);
+            DistanceEntry initial = new DistanceEntry(start, 0);
             best.put(start, initial);
             queue.add(initial);
         }
@@ -470,8 +470,7 @@ public class GraphService {
             }
             for (Arc arc : snapshot.adjacency().getOrDefault(entry.node(), List.of())) {
                 if (blocked.contains(arc.to()) || excluded.contains(arc) || !canTraverse.test(arc)) continue;
-                DistanceEntry candidate = new DistanceEntry(arc.to(), entry.hops() + 1,
-                        entry.meters() + arc.edge().getDistanceMeters());
+                DistanceEntry candidate = new DistanceEntry(arc.to(), entry.meters() + arc.edge().getDistanceMeters());
                 DistanceEntry currentBest = best.get(arc.to());
                 if (currentBest == null || ALTERNATIVE_STEP_ORDER.compare(candidate, currentBest) < 0) {
                     best.put(arc.to(), candidate);

@@ -11,7 +11,7 @@ import static org.mockito.Mockito.*;
 
 class RouteRecommendationTest {
     @Test
-    void alternativesWithFewerNodesComeBeforeShorterRoutes() {
+    void alternativesAreOrderedByDistanceRegardlessOfNodeCount() {
         RouteNodeRepository nodes = mock(RouteNodeRepository.class);
         RouteEdgeRepository edges = mock(RouteEdgeRepository.class);
         List<RouteNode> points = java.util.stream.LongStream.rangeClosed(1, 6).mapToObj(id -> {
@@ -36,7 +36,7 @@ class RouteRecommendationTest {
         graph.reload();
 
         var routes = graph.rankedRoutes(Set.of(1L), Set.of(2L), null, null, 10);
-        assertEquals(List.of(20.0, 24.0, 9.0), routes.subList(2, routes.size()).stream()
+        assertEquals(List.of(9.0, 20.0, 24.0), routes.subList(2, routes.size()).stream()
                 .map(RouteResponse::totalDistanceMeters).toList());
     }
 
