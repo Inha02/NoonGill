@@ -55,12 +55,13 @@ class RouteRecommendationTest {
         when(graph.buildingNodes(10, 1)).thenReturn(sources);
         when(graph.buildingNodes(20, 2)).thenReturn(destinations);
         RouteResponse fastest = route(RouteType.FASTEST, 1, 2);
+        RouteResponse defaultRoute = route(RouteType.DEFAULT, 1, 5, 2);
         RouteResponse indoor = route(RouteType.RAIN_FREE, 1, 4, 2);
         RouteResponse alternative = route(RouteType.FASTEST, 1, 3, 2);
-        when(graph.rankedRoutes(sources, destinations, 20L, 2, 0)).thenReturn(List.of(fastest, indoor));
-        when(graph.rankedRoutes(sources, destinations, 20L, 2, 10)).thenReturn(List.of(fastest, indoor, alternative));
+        when(graph.rankedRoutes(sources, destinations, 20L, 2, 0)).thenReturn(List.of(defaultRoute, fastest, indoor));
+        when(graph.rankedRoutes(sources, destinations, 20L, 2, 10)).thenReturn(List.of(defaultRoute, fastest, indoor, alternative));
 
-        assertEquals(List.of(fastest, indoor), controller.routes(search, true));
+        assertEquals(List.of(defaultRoute, fastest, indoor), controller.routes(search, true));
         RouteResponse candidate = controller.reviewRoutes(search).getLast();
         assertFalse(candidate.recommended());
         assertNotNull(candidate.recommendationId());
@@ -69,7 +70,10 @@ class RouteRecommendationTest {
 
         RouteRecommendation approved = new RouteRecommendation(candidate.recommendationId(), "10:1>20:2");
         when(repository.findByScope("10:1>20:2")).thenReturn(List.of(approved));
-        assertTrue(controller.routes(search, true).getLast().recommended());
+        var home = controller.routes(search, true);
+        assertTrue(home.getFirst().recommended());
+        assertEquals(defaultRoute, home.get(1));
+        assertEquals(defaultRoute, controller.reviewRoutes(search).getFirst());
         controller.updateRecommendation(new MapController.RecommendationChange(search, candidate.recommendationId(), false));
         verify(repository).delete(approved);
     }

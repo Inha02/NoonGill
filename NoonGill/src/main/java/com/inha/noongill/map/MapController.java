@@ -113,6 +113,7 @@ public class MapController {
                         route.indoorRatio(), route.points(), route.segments(), id, approved.contains(id)));
             }
         }
+        if (!preview) result.sort(Comparator.comparing(RouteResponse::recommended).reversed());
         return result;
     }
 

@@ -134,12 +134,7 @@ function RoutePage({ preview = false }: { preview?: boolean }) {
     try {
       const results = await searchRoutes(startPlace.id, startFloor, endPlace.id, endFloor,
         ['FASTEST', 'RAIN_FREE'], true, preview)
-      if (id === requestId.current) {
-        setRoutes(preview ? results : [
-          ...results.filter(option => option.recommended),
-          ...results.filter(option => !option.recommended),
-        ])
-      }
+      if (id === requestId.current) setRoutes(results)
     } catch {
       if (id === requestId.current) setError('이 조건으로 이동 가능한 경로가 없습니다.')
     }
