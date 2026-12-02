@@ -141,6 +141,28 @@ class AutomaticVerticalConnectionsTest {
                 () -> graph.routeBetweenBuildingFloors(10, 1, 10, 3, ACCESSIBLE));
     }
 
+    @Test
+    void ordinaryRouteToStairsNodeUsesBuildingQualifiedDirectionInstruction() {
+        Building building = new Building("행파교수회관", "", 37.54, 126.96);
+        building.setId(10L);
+        RouteNode start = new RouteNode("복도", 37.54, 126.96, 1, RouteNode.NodeType.OUTDOOR, null);
+        RouteNode stairs = new RouteNode("계단", 37.5401, 126.96, 1, RouteNode.NodeType.STAIRS, building);
+        start.setId(1L);
+        stairs.setId(2L);
+        RouteEdge corridor = new RouteEdge(start, stairs, RouteEdge.PathType.CORRIDOR,
+                8, 0, true, 0, 0, true);
+        corridor.setId(1L);
+        RouteNodeRepository nodes = mock(RouteNodeRepository.class);
+        RouteEdgeRepository edges = mock(RouteEdgeRepository.class);
+        when(nodes.findAllActive()).thenReturn(List.of(start, stairs));
+        when(edges.findAllActive()).thenReturn(List.of(corridor));
+        GraphService graph = new GraphService(nodes, edges);
+        graph.reload();
+
+        assertEquals("행파교수회관 계단 방향으로 이동하세요.",
+                graph.route(Set.of(1L), Set.of(2L), FASTEST).segments().getFirst().instruction());
+    }
+
     private Building building() {
         Building building = new Building("테스트 건물", "", 37.54, 126.96);
         building.setId(10L);

@@ -808,6 +808,10 @@ public class GraphService {
                 node.getNodeType(), node.getIndoorX(), node.getIndoorY());
     }
     private String instruction(RouteEdge edge, RouteNode source, RouteNode destination) {
+        if (destination.getNodeType() == RouteNode.NodeType.STAIRS
+                && edge.getPathType() != RouteEdge.PathType.STAIRS) {
+            return qualifiedNodeName(destination) + " 방향으로 이동하세요.";
+        }
         if (edge.getId() < 0 && edge.getPathType() == RouteEdge.PathType.CORRIDOR) {
             if (!source.isVirtualNode() && destination.isVirtualNode()) {
                 return qualifiedNodeName(source) + "(으)로 들어가세요.";
